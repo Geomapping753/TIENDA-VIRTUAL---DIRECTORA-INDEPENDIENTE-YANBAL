@@ -1,0 +1,64 @@
+"use client";
+import { useMemo, useRef, useState } from "react";
+import { Search, Sparkles, ChevronLeft, ChevronRight, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { categories, campaign } from "@/lib/products";
+import { ProductCard } from "@/components/product-card";
+import { useProducts } from "@/components/use-products";
+
+const visibleCategories = categories.filter(c => c !== "Todos");
+const colorClasses = ["rose", "sand", "sage", "lavender", "sky", "peach", "cream"];
+
+export default function Catalog() {
+  const [cat, setCat] = useState("Todos");
+  const [q, setQ] = useState("");
+  const [offersOpen, setOffersOpen] = useState(true);
+  const [categoriesOpen, setCategoriesOpen] = useState(true);
+  const { items, loading } = useProducts();
+  const rows = useRef<Record<string, HTMLDivElement | null>>({});
+  const filtered = useMemo(() => items.filter(p =>
+    (p.name.toLowerCase().includes(q.toLowerCase()) || p.category.toLowerCase().includes(q.toLowerCase()) || p.sku.includes(q))
+  ), [q, items]);
+  const shownCategories = cat === "Todos" ? visibleCategories : [cat];
+  const sectionProducts = (category: string) => filtered.filter(p => p.category === category);
+  const scrollToCategory = (category: string) => {
+    setCat(category);
+    window.setTimeout(() => rows.current[category]?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
+  const slide = (category: string, direction: number) => rows.current[category]?.scrollBy({ left: direction * 700, behavior: "smooth" });
+
+  return <main className="catalog-page">
+    <section className="catalog-banner"><div className="container catalog-banner-content">
+      <div><span className="catalog-kicker"><Sparkles size={14} /> BELLEZA QUE INSPIRA · SANTA CRUZ</span><h1 className="serif">Catálogo <em>Yanbal</em></h1><p>Explora tus favoritos por categoría y arma tu pedido con asesoría cercana.</p></div>
+      <div className="campaign-mark"><small>CAMPAÑA</small><b>C13</b><span>BOLIVIA · 2026</span></div>
+    </div></section>
+    <section className="container catalog-content">
+      <div className="catalog-search-row"><label className="catalog-search"><Search size={21} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Busca por nombre o código" aria-label="Buscar productos por nombre o código" />{q && <button onClick={() => setQ("")} aria-label="Limpiar búsqueda">×</button>}</label><div className="campaign-note"><Sparkles size={15}/><span><b>Precios de revista · Campaña {campaign.name}</b><small>Vigentes según esta campaña, sujetos a disponibilidad y hasta agotar stock.</small></span></div></div>
+      <div className="catalog-layout">
+        <aside className="catalog-sidebar">
+          <div className="sidebar-heading"><SlidersHorizontal size={18}/><h2>Realizar pedido</h2></div>
+          <div className="personal-order"><span>Pedido personal</span><small>Agrega productos y revisa tu bolsa al finalizar.</small></div>
+          <button className="sidebar-toggle" onClick={() => setOffersOpen(!offersOpen)} aria-expanded={offersOpen}>Ofertas de catálogo <ChevronDown className={offersOpen ? "rotated" : ""} size={20}/></button>
+          {offersOpen && <div className="sidebar-links"><button onClick={() => scrollToCategory("Combos")}>Sets y combos</button><a href="/ofertas">Ofertas de campaña ↗</a><button onClick={() => scrollToCategory("Todos")}>Novedades C13</button></div>}
+          <button className="sidebar-toggle" onClick={() => setCategoriesOpen(!categoriesOpen)} aria-expanded={categoriesOpen}>Categorías <ChevronDown className={categoriesOpen ? "rotated" : ""} size={20}/></button>
+          {categoriesOpen && <div className="sidebar-links category-links"><button className={cat === "Todos" ? "selected" : ""} onClick={() => {setCat("Todos");window.scrollTo({top:0,behavior:"smooth"})}}>Ver todo el catálogo <span>{filtered.length}</span></button>{visibleCategories.map(category => <button key={category} className={cat === category ? "selected" : ""} onClick={() => scrollToCategory(category)}>{category}<span>{sectionProducts(category).length}</span></button>)}</div>}
+          <div className="sidebar-campaign"><span>CAMPAÑA C13</span><b>Bolivia · 2026</b><small>Consulta siempre el precio publicado para esta campaña.</small></div>
+        </aside>
+        <div className="catalog-sections">
+          {shownCategories.map((category, index) => {
+            const products = sectionProducts(category);
+            if (!products.length) return null;
+            const color = colorClasses[index % colorClasses.length];
+            return <section className={`category-section ${color}`} key={category}>
+              <header className="category-section-heading"><div><span className="eyebrow">CAMPAÑA {campaign.name}</span><h2 className="serif">{category}</h2><p>{products.length} {products.length === 1 ? "producto" : "productos"} · precios de revista C13</p></div><div className="carousel-actions"><button onClick={() => slide(category, -1)} aria-label={`Anterior en ${category}`}><ChevronLeft/></button><button onClick={() => slide(category, 1)} aria-label={`Siguiente en ${category}`}><ChevronRight/></button></div></header>
+              <div className="product-rail" ref={el => { rows.current[category] = el }}>{products.map(p => <ProductCard key={p.id} p={p} />)}</div>
+              <div className="rail-footer"><span>Desliza para ver más</span><button onClick={() => {setCat(category);window.scrollTo({top:0,behavior:"smooth"})}}>Ver categoría completa <ChevronRight size={16}/></button></div>
+            </section>;
+          })}
+          {loading && <div className="loading-note">Actualizando productos e inventario…</div>}
+          {!loading && filtered.length === 0 && <div className="catalog-empty"><h3 className="serif">No encontramos productos con esa búsqueda</h3><button onClick={() => {setQ("");setCat("Todos")}}>Ver todo el catálogo</button></div>}
+        </div>
+      </div>
+    </section>
+    <style>{`.catalog-page{background:#f5f5f4;min-height:70vh}.catalog-banner{background:linear-gradient(110deg,#fff1e8,#fff9f5 58%,#f9dfd4);border-bottom:1px solid #f0e1d7}.catalog-banner-content{min-height:185px;display:flex;justify-content:space-between;align-items:center;gap:20px;padding-top:18px;padding-bottom:18px}.catalog-kicker{display:inline-flex;align-items:center;gap:6px;color:#a44729;text-transform:uppercase;font-size:10px;letter-spacing:.15em;font-weight:700}.catalog-banner h1{font-size:clamp(40px,5vw,62px);line-height:1;margin:11px 0}.catalog-banner h1 em{color:var(--yanbal);font-weight:400}.catalog-banner p{margin:0;color:#6d5f58;font-size:14px}.campaign-mark{width:100px;height:100px;border:1px solid #e7b895;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#a74827;flex:none;background:#fff9f5}.campaign-mark small,.campaign-mark span{font-size:8px;text-transform:uppercase;letter-spacing:.14em}.campaign-mark b{font-family:Georgia,serif;font-size:34px;font-weight:400;line-height:1.05}.campaign-mark span{font-size:7px;margin-top:3px}.catalog-content{padding-top:22px;padding-bottom:74px}.catalog-search-row{display:flex;gap:18px;align-items:center;margin-bottom:22px}.catalog-search{height:62px;padding:0 20px;border:1px solid #dfd4cc;background:#fff;display:flex;align-items:center;gap:16px;color:#24242a;flex:1;border-radius:9px}.catalog-search input{border:0;outline:0;min-width:0;flex:1;background:transparent;color:#30251f;font-size:16px}.catalog-search input::placeholder{color:#8b827c}.catalog-search>button{border:0;background:transparent;font-size:25px;color:#796e68}.campaign-note{display:flex;align-items:center;gap:10px;color:#ab4823;max-width:340px}.campaign-note>span{display:grid;gap:4px}.campaign-note b{font-size:12px}.campaign-note small{color:#746860;font-size:10px;line-height:1.35}.catalog-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;align-items:start}.catalog-sidebar{position:sticky;top:104px;padding:24px 20px;background:white;border:1px solid #efebe8;border-radius:16px;min-height:500px}.sidebar-heading{display:flex;align-items:center;gap:10px;color:#212129}.sidebar-heading svg{color:var(--yanbal)}.sidebar-heading h2{font-size:19px;margin:0}.personal-order{padding:17px 0;border-bottom:1px solid #e9e4e0;display:grid;gap:6px}.personal-order span{width:max-content;border:1px solid var(--yanbal);border-radius:30px;padding:8px 14px;color:#d64e21;font-size:12px;font-weight:600;text-transform:capitalize}.personal-order small{font-size:10px;line-height:1.5;color:#746a64}.sidebar-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;border:0;background:white;padding:18px 0 11px;color:#27252b;font-weight:700;text-align:left;cursor:pointer}.sidebar-toggle svg{transition:transform .2s}.sidebar-toggle svg.rotated{transform:rotate(180deg)}.sidebar-links{display:grid;gap:1px;padding-bottom:12px}.sidebar-links button,.sidebar-links a{display:flex;justify-content:space-between;align-items:center;border:0;background:transparent;text-align:left;padding:9px 3px;color:#403b38;font-size:12px;cursor:pointer}.sidebar-links button:hover,.sidebar-links a:hover,.sidebar-links button.selected{color:#d54d21}.sidebar-links button span{font-size:10px;color:#a99d96}.sidebar-campaign{margin-top:12px;padding:14px;background:#fff4ed;border-radius:8px;display:grid;gap:5px;color:#9e4728}.sidebar-campaign span{font-size:9px;letter-spacing:.13em}.sidebar-campaign b{font:17px Georgia,serif}.sidebar-campaign small{font-size:10px;line-height:1.45;color:#70625b}.catalog-sections{display:grid;gap:24px;min-width:0}.category-section{--panel:#f7dfd7;background:var(--panel);border-radius:20px;padding:24px 23px 17px;min-width:0;scroll-margin-top:105px}.category-section.sand{--panel:#eeeff0}.category-section.sage{--panel:#e7eeeb}.category-section.lavender{--panel:#f0ebf2}.category-section.sky{--panel:#e9eff2}.category-section.peach{--panel:#f9e6db}.category-section.cream{--panel:#f4efe5}.category-section-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:17px}.category-section-heading .eyebrow{font-size:9px;letter-spacing:.13em}.category-section-heading h2{font-size:29px;margin:4px 0 1px}.category-section-heading p{font-size:10px;color:#716761;margin:0}.carousel-actions{display:flex;gap:8px}.carousel-actions button{width:39px;height:39px;border:1px solid #28272d;border-radius:50%;background:#fff;color:#25242b;display:grid;place-items:center;cursor:pointer}.carousel-actions button:hover{background:#f36d21;color:white;border-color:#f36d21}.carousel-actions svg{width:18px}.product-rail{display:flex;gap:15px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 0 13px;scrollbar-color:#aaa #ffffffb0;scrollbar-width:thin}.product-rail>*{flex:0 0 clamp(205px,23%,260px);scroll-snap-align:start}.rail-footer{display:flex;justify-content:space-between;align-items:center;padding-top:8px;color:#796f68;font-size:9px}.rail-footer button{border:0;background:none;color:#dd4e22;font-size:12px;font-weight:700;display:flex;align-items:center;gap:3px;cursor:pointer}.catalog-empty,.loading-note{padding:35px 20px;text-align:center;background:#fff;border-radius:12px;color:#716761}.catalog-empty h3{font-size:25px}.catalog-empty button{background:none;border:0;text-decoration:underline;color:#ac4824;cursor:pointer}@media(max-width:950px){.catalog-layout{grid-template-columns:220px minmax(0,1fr);gap:16px}.catalog-sidebar{padding:20px 15px}.product-rail>*{flex-basis:clamp(200px,40%,245px)}}@media(max-width:700px){.catalog-banner-content{min-height:160px}.campaign-mark{width:77px;height:77px}.campaign-mark b{font-size:27px}.catalog-content{padding-top:15px;padding-bottom:48px}.catalog-search-row{display:grid;gap:10px;margin-bottom:15px}.catalog-search{height:52px;padding:0 13px;gap:10px}.catalog-search input{font-size:13px}.campaign-note{max-width:none}.campaign-note small{font-size:9px}.catalog-layout{display:block}.catalog-sidebar{position:static;min-height:0;padding:12px 14px;margin-bottom:17px;border-radius:12px}.sidebar-heading{display:none}.personal-order{padding:0 0 9px}.personal-order small{display:none}.sidebar-toggle{padding:11px 0 6px;font-size:13px}.sidebar-links{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 7px;padding-bottom:4px}.sidebar-links button,.sidebar-links a{font-size:11px;padding:8px 2px}.sidebar-campaign{display:none}.catalog-sections{gap:16px}.category-section{padding:16px 13px 12px;border-radius:14px}.category-section-heading{margin-bottom:12px}.category-section-heading h2{font-size:24px}.carousel-actions{gap:5px}.carousel-actions button{width:32px;height:32px}.product-rail{gap:10px;margin-right:-13px;padding-right:13px}.product-rail>*{flex-basis:68%;max-width:235px}.rail-footer{font-size:8px}.rail-footer button{font-size:10px}}`}</style>
+  </main>;
+}
