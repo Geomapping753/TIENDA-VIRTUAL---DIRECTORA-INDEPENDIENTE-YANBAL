@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Revisa tus datos y el código de tu consultora." }, { status: 400 });
 
   const db = createClient(connection.url, connection.key);
-  const { data, error } = await db.rpc("create_guest_reservation", {
+  const reservationArgs = {
     p_customer_name: parsed.data.customer_name,
     p_customer_phone: parsed.data.customer_phone,
     p_customer_email: parsed.data.customer_email || null,
@@ -37,8 +37,12 @@ export async function POST(request: Request) {
     p_consultant_code: parsed.data.consultant_code.toUpperCase(),
     p_payment_choice: parsed.data.payment_choice,
     p_items: parsed.data.items,
-    p_campaign: campaign.name,
-  });
+  };
+  let { data, error } = await db.rpc("create_guest_reservation", { ...reservationArgs, p_campaign: campaign.name });
+  // Keep checkout usable before the campaign migration has been applied.
+  if (error && ["42883", "PGRST202"].includes(error.code || "")) {
+    ({ data, error } = await db.rpc("create_guest_reservation", reservationArgs));
+  }
 
   if (error) {
     if (["42883", "42P01", "PGRST202", "PGRST205"].includes(error.code || "")) {

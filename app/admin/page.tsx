@@ -44,6 +44,7 @@ export default function Admin() {
   const [monthFilter, setMonthFilter] = useState("all");
   const [consultantFilter, setConsultantFilter] = useState("all");
   const [campaignFilter, setCampaignFilter] = useState("all");
+  const [campaignTrackingReady, setCampaignTrackingReady] = useState(true);
   const [form, setForm] = useState({ sku: "", name: "", category: "Perfumes", regular_price: "", campaign_price: "", stock_current: "0", description: "", image: "/products/aqua-fix.jpg" });
 
   const fetchData = useCallback(async (activeSession: Session) => {
@@ -62,7 +63,7 @@ export default function Admin() {
       ]);
       if (consultantsResult.response.ok) setConsultants(consultantsResult.data.consultants || []);
       else setStatus("Aplica supabase/c14_reservations.sql para activar códigos y reservas.");
-      if (reservationsResult.response.ok) { setReservations(reservationsResult.data.reservations || []); setStats(reservationsResult.data.stats || []); }
+      if (reservationsResult.response.ok) { setReservations(reservationsResult.data.reservations || []); setStats(reservationsResult.data.stats || []); setCampaignTrackingReady(reservationsResult.data.campaignTracking !== false); }
       else setStatus("Aplica supabase/c14_reservations.sql para activar códigos y reservas.");
     } catch (cause) {
       setStatus(cause instanceof Error ? cause.message : "No se pudo cargar el panel.");
@@ -211,7 +212,8 @@ export default function Admin() {
 
       <section className="admin-box">
         <div className="admin-section-heading"><span><PackageCheck size={20} /></span><div><h2 className="serif">Analítica de ventas y reservas</h2><p>Filtra pedidos por mes y consultora. Los importes se calculan desde los pedidos cargados.</p></div></div>
-        <div className="dashboard-filters"><label>Mes<select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">Todos los meses</option>{months.map((m) => <option key={m} value={m}>{new Date(`${m}-02`).toLocaleDateString("es-BO", { month: "long", year: "numeric" })}</option>)}</select></label><label>Campaña<select value={campaignFilter} onChange={(e) => setCampaignFilter(e.target.value)}><option value="all">Todas las campañas</option>{campaigns.map((value) => <option key={value} value={value}>{value}</option>)}</select></label><label>Consultora<select value={consultantFilter} onChange={(e) => setConsultantFilter(e.target.value)}><option value="all">Todas las consultoras</option>{consultants.map((c) => <option key={c.code} value={c.code}>{c.display_name}</option>)}</select></label></div>
+        {!campaignTrackingReady && <p className="campaign-migration-note">El filtro por campaña se habilita al aplicar la migración c17 en Supabase. Los pedidos y demás filtros siguen funcionando.</p>}
+        <div className="dashboard-filters"><label>Mes<select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">Todos los meses</option>{months.map((m) => <option key={m} value={m}>{new Date(`${m}-02`).toLocaleDateString("es-BO", { month: "long", year: "numeric" })}</option>)}</select></label><label>Campaña<select disabled={!campaignTrackingReady} value={campaignFilter} onChange={(e) => setCampaignFilter(e.target.value)}><option value="all">Todas las campañas</option>{campaigns.map((value) => <option key={value} value={value}>{value}</option>)}</select></label><label>Consultora<select value={consultantFilter} onChange={(e) => setConsultantFilter(e.target.value)}><option value="all">Todas las consultoras</option>{consultants.map((c) => <option key={c.code} value={c.code}>{c.display_name}</option>)}</select></label></div>
         <div className="dashboard-kpis"><article><span>Pedidos en vista</span><b>{filteredReservations.length}</b></article><article><span>Importe de pedidos</span><b>Bs {dashboardTotal.toFixed(2)}</b></article><article><span>Pagos confirmados</span><b>Bs {dashboardPaid.toFixed(2)}</b></article><article><span>Reservas pendientes</span><b>{dashboardReserved}</b></article></div>
         <div className="consultant-stats">{consultantStats.map(({ consultant, summary }) => <article key={consultant.code}><span>{consultant.display_name}</span><b>{summary?.reservation_count || 0} reservas · {summary?.pending_count || 0} pendientes</b><strong>Bs {Number(summary?.confirmed_sales || 0).toFixed(2)}</strong><small>Ventas con pago confirmado · total histórico</small></article>)}</div>
         <h3 className="serif">Productos en pedidos filtrados</h3><div className="product-analytics">{productSummary.slice(0, 12).map((p) => <div key={p.name}><b>{p.name}</b><span>{p.quantity} unidades</span><strong>Bs {p.amount.toFixed(2)}</strong></div>)}{productSummary.length === 0 && <p className="admin-empty">No hay productos para los filtros seleccionados.</p>}</div>

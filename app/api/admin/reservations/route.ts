@@ -19,18 +19,31 @@ export async function GET(request: Request) {
   const db = await admin(request);
   if (!db) return NextResponse.json({ error: "Acceso administrativo requerido." }, { status: 403 });
   const rows: Record<string, unknown>[] = [];
+  let campaignTracking = true;
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db
       .from("reservations")
       .select("id,reservation_code,customer_name,customer_phone,delivery_zone,payment_choice,status,payment_status,total,created_at,campaign,consultant:consultant_codes(code,display_name),reservation_items(sku,product_name,quantity,unit_price)")
       .order("created_at", { ascending: false })
       .range(from, from + 999);
+    if (error && (error.code === "42703" || error.code === "PGRST204")) {
+      campaignTracking = false;
+      const { data: fallbackData, error: fallbackError } = await db
+        .from("reservations")
+        .select("id,reservation_code,customer_name,customer_phone,delivery_zone,payment_choice,status,payment_status,total,created_at,consultant:consultant_codes(code,display_name),reservation_items(sku,product_name,quantity,unit_price)")
+        .order("created_at", { ascending: false })
+        .range(from, from + 999);
+      if (fallbackError) return NextResponse.json({ error: "No se pudieron cargar las reservas." }, { status: 500 });
+      rows.push(...(fallbackData || []).map((row) => ({ ...row, campaign: null })));
+      if (!fallbackData || fallbackData.length < 1000) break;
+      continue;
+    }
     if (error) return NextResponse.json({ error: "No se pudieron cargar las reservas." }, { status: 500 });
     rows.push(...(data || []));
     if (!data || data.length < 1000) break;
   }
   const { data: stats } = await db.rpc("admin_consultant_stats");
-  return NextResponse.json({ reservations: rows, stats: stats || [] }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ reservations: rows, stats: stats || [], campaignTracking }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {
