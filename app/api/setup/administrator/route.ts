@@ -6,11 +6,11 @@ import { z } from "zod";
 const inputSchema = z.object({ email: z.string().trim().email().max(254) });
 
 export async function POST(request: Request) {
-  const expectedToken = process.env.YANBAL_BOOTSTRAP_TOKEN;
+  const expectedToken = process.env.YANBAL_BOOTSTRAP_TOKEN?.trim();
   const adminEmail = process.env.YANBAL_ADMIN_EMAIL?.trim().toLowerCase();
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const suppliedToken = request.headers.get("x-setup-token") || "";
+  const suppliedToken = (request.headers.get("x-setup-token") || "").trim();
   if (!expectedToken || !adminEmail || !url || !serviceKey) {
     return NextResponse.json({ error: "El alta inicial aún no está configurada por la administración." }, { status: 503 });
   }
