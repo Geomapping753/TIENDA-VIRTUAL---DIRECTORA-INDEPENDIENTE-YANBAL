@@ -31,6 +31,19 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Revisa tus datos y el código de tu consultora." }, { status: 400 });
 
   const db = createClient(connection.url, connection.key);
+  let selectedConsultant: { display_name: string; email: string | null; auth_user_id: string | null; payment_qr_url: string | null; payment_establishment_id?: string | null; payment_establishment_name?: string | null } | null = null;
+  if (parsed.data.payment_choice === "qr") {
+    const { data: consultantWithGateway, error: consultantError } = await db.from("consultant_codes")
+      .select("display_name,email,auth_user_id,payment_qr_url,payment_establishment_id,payment_establishment_name")
+      .eq("code", parsed.data.consultant_code.toUpperCase()).eq("active", true).maybeSingle();
+    if (consultantError) {
+      return NextResponse.json({ error: "El pago QR exacto todavía no está configurado. Puedes guardar la reserva y coordinar el pago con tu consultora." }, { status: 503 });
+    }
+    selectedConsultant = consultantWithGateway;
+    if (!hasRedEnlaceConfig() || !selectedConsultant?.payment_establishment_id || !selectedConsultant.payment_establishment_name) {
+      return NextResponse.json({ error: "El QR por el importe exacto aún no está habilitado para esta consultora. Selecciona ‘Reservar y coordinar luego’ o consulta a tu consultora." }, { status: 503 });
+    }
+  }
   const reservationArgs = {
     p_customer_name: parsed.data.customer_name,
     p_customer_phone: parsed.data.customer_phone,
@@ -60,7 +73,8 @@ export async function POST(request: Request) {
 
   const reservation = Array.isArray(data) ? data[0] : data;
   if (!reservation?.reservation_code) return NextResponse.json({ error: "No se recibió el código de reserva." }, { status: 500 });
-  let { data: consultant } = await db.from("consultant_codes").select("display_name,email,auth_user_id,payment_qr_url,payment_establishment_id,payment_establishment_name").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
+  let consultant = selectedConsultant;
+  if (!consultant) ({ data: consultant } = await db.from("consultant_codes").select("display_name,email,auth_user_id,payment_qr_url,payment_establishment_id,payment_establishment_name").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle());
   if (!consultant) {
     const fallback = await db.from("consultant_codes").select("display_name,email,auth_user_id,payment_qr_url").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
     consultant = fallback.data as typeof consultant;
@@ -114,7 +128,8 @@ export async function POST(request: Request) {
     total: Number(reservation.total),
     consultant_name: reservation.consultant_name,
     payment_choice: parsed.data.payment_choice,
-    payment_qr_url: dynamicQr ? null : consultant?.payment_qr_url || null,
+    // A static consultant QR cannot guarantee the cart total. Never present it as checkout payment.
+    payment_qr_url: null,
     payment_qr_data: dynamicQr?.qr || null,
     payment_qr_expires_at: dynamicQr?.expiresAt || null,
     payment_dynamic: Boolean(dynamicQr),
