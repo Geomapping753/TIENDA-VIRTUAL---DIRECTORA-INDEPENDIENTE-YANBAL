@@ -35,14 +35,17 @@ export async function POST(request: Request) {
   if (!db) return NextResponse.json({ error: "Acceso administrativo requerido." }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Revisa el nombre, correo y celular." }, { status: 400 });
-  const { data: invited, error: inviteError } = await db.auth.admin.inviteUserByEmail(parsed.data.email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL || new URL(request.url).origin}/cuenta`,
-    data: { full_name: parsed.data.display_name },
+  const temporaryPassword = randomBytes(24).toString("base64url");
+  const { data: created, error: createError } = await db.auth.admin.createUser({
+    email: parsed.data.email,
+    password: temporaryPassword,
+    email_confirm: true,
+    user_metadata: { full_name: parsed.data.display_name, must_change_password: true },
   });
-  if (inviteError || !invited.user) return NextResponse.json({ error: "No se pudo enviar la invitación. Verifica el correo y la configuración de correo saliente de Supabase." }, { status: 502 });
-  const { error: roleError } = await db.from("profiles").update({ full_name: parsed.data.display_name, role: "consultant", phone: parsed.data.phone || null }).eq("id", invited.user.id);
+  if (createError || !created.user) return NextResponse.json({ error: "No se pudo crear la cuenta. Comprueba que el correo no esté registrado en Authentication → Users." }, { status: 502 });
+  const { error: roleError } = await db.from("profiles").update({ full_name: parsed.data.display_name, role: "consultant", phone: parsed.data.phone || null }).eq("id", created.user.id);
   if (roleError) {
-    await db.auth.admin.deleteUser(invited.user.id);
+    await db.auth.admin.deleteUser(created.user.id);
     return NextResponse.json({ error: "La cuenta no se pudo habilitar como consultora. Aplica la migración c15 y vuelve a intentar." }, { status: 503 });
   }
   const code = "YC-" + randomBytes(4).toString("hex").toUpperCase();
@@ -51,14 +54,14 @@ export async function POST(request: Request) {
     display_name: parsed.data.display_name,
     phone: parsed.data.phone || null,
     email: parsed.data.email,
-    auth_user_id: invited.user.id,
+    auth_user_id: created.user.id,
   }).select("id,code,display_name,phone,email,active,auth_user_id,payment_qr_url,created_at").single();
   if (error) {
-    await db.from("profiles").update({ role: "customer" }).eq("id", invited.user.id);
-    await db.auth.admin.deleteUser(invited.user.id);
+    await db.from("profiles").update({ role: "customer" }).eq("id", created.user.id);
+    await db.auth.admin.deleteUser(created.user.id);
     return NextResponse.json({ error: "La invitación se envió, pero no se pudo crear el perfil. Revisa que c15 esté aplicada." }, { status: 500 });
   }
-  return NextResponse.json({ consultant: data }, { status: 201 });
+  return NextResponse.json({ consultant: data, temporaryPassword, message: "Cuenta creada. Comparte la contraseña temporal de forma privada; la consultora puede cambiarla desde Mi cuenta." }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {

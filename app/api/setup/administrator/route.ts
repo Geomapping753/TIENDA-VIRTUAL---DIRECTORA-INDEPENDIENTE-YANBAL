@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -29,16 +29,19 @@ export async function POST(request: Request) {
   if (checkError) return NextResponse.json({ error: "No se pudo comprobar el estado de administración. Aplica las migraciones de Supabase." }, { status: 503 });
   if (existingAdmin) return NextResponse.json({ error: "La administración inicial ya fue activada. Inicia sesión o usa la recuperación de cuenta." }, { status: 409 });
 
-  const { data: invited, error: inviteError } = await db.auth.admin.inviteUserByEmail(adminEmail, {
-    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL || new URL(request.url).origin}/cuenta`,
-    data: { full_name: "Jenny Candia Quiroz" },
+  const temporaryPassword = randomBytes(24).toString("base64url");
+  const { data: created, error: createError } = await db.auth.admin.createUser({
+    email: adminEmail,
+    password: temporaryPassword,
+    email_confirm: true,
+    user_metadata: { full_name: "Jenny Candia Quiroz", must_change_password: true },
   });
-  if (inviteError || !invited.user) return NextResponse.json({ error: "Supabase no pudo enviar la invitación. Revisa el correo saliente y que no exista ya una cuenta con ese correo." }, { status: 502 });
+  if (createError || !created.user) return NextResponse.json({ error: "No se pudo crear la cuenta inicial. Comprueba que no exista ya en Authentication → Users." }, { status: 502 });
 
-  const { error: roleError } = await db.from("profiles").update({ full_name: "Jenny Candia Quiroz", role: "admin" }).eq("id", invited.user.id);
+  const { error: roleError } = await db.from("profiles").update({ full_name: "Jenny Candia Quiroz", role: "admin" }).eq("id", created.user.id);
   if (roleError) {
-    await db.auth.admin.deleteUser(invited.user.id);
+    await db.auth.admin.deleteUser(created.user.id);
     return NextResponse.json({ error: "La invitación no quedó habilitada. Verifica que c15_consultant_accounts.sql esté aplicada." }, { status: 503 });
   }
-  return NextResponse.json({ ok: true, message: "Invitación enviada. Abre el correo de Jenny para definir una contraseña nueva y entrar al panel." }, { status: 201, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ ok: true, email: adminEmail, temporaryPassword, message: "Cuenta creada. Guarda esta contraseña temporal ahora; no volverá a mostrarse. Jenny puede cambiarla desde Mi cuenta." }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
