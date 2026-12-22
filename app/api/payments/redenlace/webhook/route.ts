@@ -38,6 +38,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "El monto confirmado no coincide con el pedido." }, { status: 409 });
   }
   if (payload.estado !== "PAGADO" && payload.codigoRespuesta !== "SUCCESS") return NextResponse.json({ ok: true, ignored: true });
+  if (reservation.payment_choice !== "qr") return NextResponse.json({ error: "Este pedido no usa pago QR." }, { status: 409 });
   if (reservation.payment_status === "paid") return NextResponse.json({ ok: true, already_paid: true });
   const { error: updateError } = await db.from("reservations").update({ payment_status: "paid", updated_at: new Date().toISOString() }).eq("id", reservation.id);
   if (updateError) return NextResponse.json({ error: "No se pudo registrar la confirmación." }, { status: 503 });
