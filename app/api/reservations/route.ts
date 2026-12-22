@@ -52,10 +52,12 @@ export async function POST(request: Request) {
 
   const reservation = Array.isArray(data) ? data[0] : data;
   if (!reservation?.reservation_code) return NextResponse.json({ error: "No se recibió el código de reserva." }, { status: 500 });
+  const { data: consultant } = await db.from("consultant_codes").select("payment_qr_url").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
   return NextResponse.json({
     reservation_code: reservation.reservation_code,
     total: Number(reservation.total),
     consultant_name: reservation.consultant_name,
     payment_choice: parsed.data.payment_choice,
+    payment_qr_url: consultant?.payment_qr_url || null,
   }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

@@ -13,7 +13,9 @@ type Reservation = {
   consultant_name: string;
   payment_choice: "qr" | "reserve";
   items_summary: string;
+  payment_qr_url: string | null;
 };
+type Consultant = { code: string; display_name: string; payment_qr_url: string | null };
 
 const fieldStyle = {
   display: "block",
@@ -31,7 +33,8 @@ export default function Checkout() {
   const [phone, setPhone] = useState("");
   const [zone, setZone] = useState("");
   const [email, setEmail] = useState("");
-  const [consultantCode, setConsultantCode] = useState("JENNYC13");
+  const [consultantCode, setConsultantCode] = useState("");
+  const [consultants, setConsultants] = useState<Consultant[]>([]);
   const [paymentChoice, setPaymentChoice] = useState<"qr" | "reserve">("qr");
   const [reservation, setReservation] = useState<Reservation | null>(null);
   const [error, setError] = useState("");
@@ -40,7 +43,12 @@ export default function Checkout() {
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("consultora");
-    if (code) setConsultantCode(code.toUpperCase());
+    fetch("/api/consultants", { cache: "no-store" }).then((response) => response.json()).then((data) => {
+      const options = (data.consultants || []) as Consultant[];
+      setConsultants(options);
+      const matched = code ? options.find((item) => item.code.toUpperCase() === code.toUpperCase()) : undefined;
+      setConsultantCode(matched?.code || options[0]?.code || "");
+    }).catch(() => setConsultants([]));
   }, []);
 
   const summary = useMemo(() => cart.lines.map((line) =>
@@ -104,7 +112,7 @@ export default function Checkout() {
         <span className="reservation-success-icon"><PackageCheck size={25} /></span>
         <span className="eyebrow">RESERVA REGISTRADA</span>
         <h2 className="serif">Guarda este código</h2>
-        <p>Tu solicitud quedó asociada a <b>{reservation.consultant_name}</b>. Jenny confirmará disponibilidad y entrega.</p>
+        <p>Tu solicitud quedó asociada a <b>{reservation.consultant_name}</b>. Ella confirmará disponibilidad y entrega.</p>
         <button className="reservation-code" type="button" onClick={copyCode} aria-label="Copiar código de reserva">
           <span>{reservation.reservation_code}</span><Clipboard size={17} />
         </button>
@@ -113,10 +121,9 @@ export default function Checkout() {
         <p className="reservation-attribution"><BadgeCheck size={16} /> Consultora: {reservation.consultant_name}</p>
 
         {reservation.payment_choice === "qr" ? <section className="mercantil-payment">
-          <div className="mercantil-label"><QrCode size={18} /><span><b>Pago con QR Mercantil Santa Cruz</b><small>Importe de esta reserva</small></span><strong>Bs {reservation.total.toFixed(2)}</strong></div>
-          <div className="mercantil-qr-image"><Image src="/pagos/mercantil-santa-cruz-qr.png" alt="Código QR de cobro Mercantil Santa Cruz proporcionado por Jenny Candia" width={706} height={706} priority sizes="(max-width:680px) 78vw, 340px" /></div>
-          <p className="mercantil-check"><LockKeyhole size={15} /> Antes de confirmar en tu banco, comprueba que muestre <b>Bs {reservation.total.toFixed(2)}</b> y el nombre de Jenny Candia. Si aparece Bs 0,00 o un monto distinto, no completes el pago.</p>
-          <p className="mercantil-note">La imagen compartida muestra Bs 0,00. El total de la reserva aparece aquí, pero este QR todavía no lo incluye automáticamente. El pago se verifica de forma manual.</p>
+          <div className="mercantil-label"><QrCode size={18} /><span><b>Pago por QR de tu consultora</b><small>Importe de esta reserva · {reservation.consultant_name}</small></span><strong>Bs {reservation.total.toFixed(2)}</strong></div>
+          {reservation.payment_qr_url ? <div className="mercantil-qr-image"><Image src={reservation.payment_qr_url} alt={`Código QR de pago de ${reservation.consultant_name}`} width={600} height={600} priority unoptimized sizes="(max-width:680px) 78vw, 340px" /></div> : <div className="consultant-qr-pending"><QrCode size={23}/><b>El QR de esta consultora aún no está configurado</b><span>Tu reserva ya quedó vinculada. Contacta a {reservation.consultant_name} para recibir sus datos de pago verificados.</span></div>}
+          {reservation.payment_qr_url && <p className="mercantil-check"><LockKeyhole size={15} /> Confirma en tu banco que el beneficiario sea {reservation.consultant_name} y que el importe sea Bs {reservation.total.toFixed(2)}. Esta imagen de QR no cambia automáticamente con la deuda; si el banco muestra otro monto, no completes el pago.</p>}
         </section> : <div className="reserve-later-note"><PackageCheck size={19} /><span><b>Elegiste reservar y pagar luego.</b><small>Tu solicitud queda pendiente hasta que la consultora confirme disponibilidad y coordine el pago.</small></span></div>}
 
         <a className="button button-orange reservation-whatsapp" href={whatsappLink(message)} target="_blank" rel="noreferrer">
@@ -132,21 +139,21 @@ export default function Checkout() {
         <label>Celular<input autoComplete="tel" inputMode="tel" style={fieldStyle} required pattern="[0-9+() -]{7,22}" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+591 7XX XXXXX" /></label>
         <label>Zona o barrio<input style={fieldStyle} required minLength={2} maxLength={140} value={zone} onChange={(event) => setZone(event.target.value)} placeholder="Ej. Equipetrol, Centro…" /></label>
         <label>Correo <span className="optional-label">opcional</span><input autoComplete="email" type="email" style={fieldStyle} maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@correo.com" /></label>
-        <label>Código de tu consultora<input style={{ ...fieldStyle, textTransform: "uppercase", letterSpacing: ".08em" }} required minLength={4} maxLength={20} value={consultantCode} onChange={(event) => setConsultantCode(event.target.value.toUpperCase())} placeholder="Ej. JENNYC13" /></label>
+        <label>¿Qué consultora te recomendó?<select style={fieldStyle} required value={consultantCode} onChange={(event) => setConsultantCode(event.target.value)}><option value="" disabled>Selecciona una consultora</option>{consultants.map((consultant) => <option key={consultant.code} value={consultant.code}>{consultant.display_name}</option>)}</select></label>
 
         <div className="checkout-divider" />
         <div><span className="checkout-step">02</span><h2 className="serif">¿Cómo quieres continuar?</h2><p className="checkout-helper">La reserva queda pendiente de confirmación de stock.</p></div>
         <div className="checkout-options">
           <label className={paymentChoice === "qr" ? "checkout-option selected" : "checkout-option"}>
             <input type="radio" name="paymentChoice" value="qr" checked={paymentChoice === "qr"} onChange={() => setPaymentChoice("qr")} />
-            <QrCode size={20} /><span><b>Continuar al QR</b><small>Mostramos el total y el QR de Mercantil Santa Cruz.</small></span>
+            <QrCode size={20} /><span><b>Continuar al QR</b><small>Mostramos el QR asociado a la consultora seleccionada.</small></span>
           </label>
           <label className={paymentChoice === "reserve" ? "checkout-option selected" : "checkout-option"}>
             <input type="radio" name="paymentChoice" value="reserve" checked={paymentChoice === "reserve"} onChange={() => setPaymentChoice("reserve")} />
             <PackageCheck size={20} /><span><b>Reservar y coordinar luego</b><small>Guarda tu solicitud y habla con tu consultora antes de pagar.</small></span>
           </label>
         </div>
-        <p className="checkout-disclaimer">La reserva no confirma stock ni marca el pago como recibido. La consultora revisará tu solicitud y confirmará ambos pasos.</p>
+        <p className="checkout-disclaimer">La reserva se vincula a la consultora que selecciones. Ella verá el pedido en su panel y confirmará disponibilidad y pago.</p>
         {error && <p role="alert" className="checkout-error">{error}</p>}
         <button className="button button-orange checkout-submit" disabled={busy}>{busy ? "Guardando tu reserva…" : paymentChoice === "qr" ? "Crear reserva y ver QR" : "Guardar mi reserva"}</button>
       </form>

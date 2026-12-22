@@ -24,7 +24,8 @@ export async function GET(request: Request) {
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) return NextResponse.json({ error: "No se pudieron cargar las reservas." }, { status: 500 });
-  return NextResponse.json({ reservations: data || [] }, { headers: { "Cache-Control": "no-store" } });
+  const { data: stats } = await db.rpc("admin_consultant_stats");
+  return NextResponse.json({ reservations: data || [], stats: stats || [] }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request) {

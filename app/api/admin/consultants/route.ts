@@ -5,6 +5,7 @@ import { z } from "zod";
 
 const schema = z.object({
   display_name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(254),
   phone: z.string().trim().max(22).optional().default(""),
 });
 
@@ -24,7 +25,7 @@ async function admin(request: Request) {
 export async function GET(request: Request) {
   const db = await admin(request);
   if (!db) return NextResponse.json({ error: "Acceso administrativo requerido." }, { status: 403 });
-  const { data, error } = await db.from("consultant_codes").select("id,code,display_name,phone,active,created_at").order("display_name");
+  const { data, error } = await db.from("consultant_codes").select("id,code,display_name,phone,email,active,auth_user_id,payment_qr_url,created_at").order("display_name");
   if (error) return NextResponse.json({ error: "No se pudieron cargar los códigos." }, { status: 500 });
   return NextResponse.json({ consultants: data || [] }, { headers: { "Cache-Control": "no-store" } });
 }
@@ -33,13 +34,43 @@ export async function POST(request: Request) {
   const db = await admin(request);
   if (!db) return NextResponse.json({ error: "Acceso administrativo requerido." }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Revisa el nombre y el celular." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Revisa el nombre, correo y celular." }, { status: 400 });
+  const { data: invited, error: inviteError } = await db.auth.admin.inviteUserByEmail(parsed.data.email, {
+    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL || new URL(request.url).origin}/cuenta`,
+    data: { full_name: parsed.data.display_name },
+  });
+  if (inviteError || !invited.user) return NextResponse.json({ error: "No se pudo enviar la invitación. Verifica el correo y la configuración de correo saliente de Supabase." }, { status: 502 });
+  const { error: roleError } = await db.from("profiles").update({ full_name: parsed.data.display_name, role: "consultant", phone: parsed.data.phone || null }).eq("id", invited.user.id);
+  if (roleError) {
+    await db.auth.admin.deleteUser(invited.user.id);
+    return NextResponse.json({ error: "La cuenta no se pudo habilitar como consultora. Aplica la migración c15 y vuelve a intentar." }, { status: 503 });
+  }
   const code = "YC-" + randomBytes(4).toString("hex").toUpperCase();
   const { data, error } = await db.from("consultant_codes").insert({
     code,
     display_name: parsed.data.display_name,
     phone: parsed.data.phone || null,
-  }).select("id,code,display_name,phone,active,created_at").single();
-  if (error) return NextResponse.json({ error: "No se pudo crear el código. Inténtalo otra vez." }, { status: 500 });
+    email: parsed.data.email,
+    auth_user_id: invited.user.id,
+  }).select("id,code,display_name,phone,email,active,auth_user_id,payment_qr_url,created_at").single();
+  if (error) {
+    await db.from("profiles").update({ role: "customer" }).eq("id", invited.user.id);
+    await db.auth.admin.deleteUser(invited.user.id);
+    return NextResponse.json({ error: "La invitación se envió, pero no se pudo crear el perfil. Revisa que c15 esté aplicada." }, { status: 500 });
+  }
   return NextResponse.json({ consultant: data }, { status: 201 });
+}
+
+export async function PATCH(request: Request) {
+  const db = await admin(request);
+  if (!db) return NextResponse.json({ error: "Acceso administrativo requerido." }, { status: 403 });
+  const parsed = z.object({ code: z.string().trim().min(4).max(20), active: z.boolean().optional(), payment_qr_url: z.union([z.literal(""), z.string().url().max(1000)]).optional() }).refine((value) => value.active !== undefined || value.payment_qr_url !== undefined).safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Actualización inválida." }, { status: 400 });
+  const { code, ...changes } = parsed.data;
+  const update: Record<string, unknown> = {};
+  if (changes.active !== undefined) update.active = changes.active;
+  if (changes.payment_qr_url !== undefined) update.payment_qr_url = changes.payment_qr_url || null;
+  const { error } = await db.from("consultant_codes").update(update).eq("code", code);
+  if (error) return NextResponse.json({ error: "No se pudo actualizar la cuenta." }, { status: 500 });
+  return NextResponse.json({ ok: true });
 }
