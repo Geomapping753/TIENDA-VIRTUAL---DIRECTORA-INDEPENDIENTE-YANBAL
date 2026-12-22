@@ -1,12 +1,158 @@
 "use client";
+
 import Image from "next/image";
 import Link from "next/link";
-import {useEffect,useState} from "react";
-import type {Session} from "@supabase/supabase-js";
-import {getSupabase} from "@/lib/supabase-browser";
-import {useCart} from "@/components/cart";
-import {whatsappLink} from "@/components/whatsapp";
-type Result={order_number?:number,total:number,saved:boolean};
-const field={display:"block",width:"100%",padding:"12px 13px",border:"1px solid #ded3cb",background:"#fffaf6",marginTop:6} as const;
-export default function Checkout(){const supabase=getSupabase(),cart=useCart();const [session,setSession]=useState<Session|null>(null),[loaded,setLoaded]=useState(false),[fullName,setFullName]=useState(""),[phone,setPhone]=useState(""),[zone,setZone]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[result,setResult]=useState<Result|null>(null),[orderSummary,setOrderSummary]=useState("");useEffect(()=>{if(!supabase){setLoaded(true);return}supabase.auth.getSession().then(({data})=>{setSession(data.session);setFullName(String(data.session?.user.user_metadata?.full_name||""));setLoaded(true)});const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{setSession(s);if(s?.user.user_metadata?.full_name)setFullName(String(s.user.user_metadata.full_name))});return()=>subscription.unsubscribe()},[supabase]);async function submit(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");setOrderSummary(cart.lines.map(x=>"- "+x.quantity+" × "+x.product.name+" (cód. "+x.product.sku+") — Bs "+(x.quantity*x.product.price).toFixed(2)).join("\n"));try{if(!supabase||!session){setResult({total:cart.total,saved:false});return}const r=await fetch("/api/account/orders",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({full_name:fullName,phone,zone,items:cart.lines.map(x=>({product_id:x.product.id,quantity:x.quantity}))})});const d=await r.json();if(!r.ok)throw Error(d.error||"No se pudo registrar el pedido");setResult({order_number:d.order.order_number,total:Number(d.order.total),saved:true});cart.clear()}catch(e){setError(e instanceof Error?e.message:"No se pudo registrar el pedido.")}finally{setBusy(false)}}const payMessage="Hola Jenny ✨ Ya realicé el depósito QR para mi pedido"+(result?.order_number?" #"+result.order_number:"")+".\n"+orderSummary+"\nTotal: Bs "+(result?.total||0).toFixed(2)+"\nAdjunto mi comprobante. ¿Me confirmas recepción y entrega?";return <main className="container section"><span className="eyebrow">PEDIDO Y PAGO</span><h1 className="serif" style={{fontSize:50}}>Finalizar pedido</h1>{result?<div className="payment-layout"><section className="payment-success"><div className="success-mark">✓</div><h2 className="serif">Tu pedido está listo para coordinar</h2>{result.saved?<p>Pedido <b>#{result.order_number}</b> guardado en tu cuenta. Total: <b>Bs {result.total.toFixed(2)}</b>.</p>:<p>Total de tu solicitud: <b>Bs {result.total.toFixed(2)}</b>. Para coordinar el pedido y confirmar stock, continúa por WhatsApp. Si aún no hay inventario configurado, Jenny verificará primero la disponibilidad.</p>}<div className="qr-card"><span className="eyebrow">PAGO POR QR · ALTOKE</span><div className="payment-amount"><small>MONTO EXACTO DE ESTE PEDIDO</small><b>Bs {result.total.toFixed(2)}</b></div><Image src="/pagos/altoke-qr.png" alt="QR Altoke de monto abierto" width={360} height={460} sizes="(max-width:600px) 85vw,360px" style={{width:"min(100%,360px)",height:"auto",margin:"8px auto",display:"block"}}/><p>Este QR Altoke es de monto abierto: al escanearlo, ingresa el importe exacto mostrado arriba y confirma los datos del destinatario. Para que el monto aparezca prellenado dentro del QR se requiere conectar la API de cobro de Altoke o una pasarela habilitada.</p></div><a className="button button-orange" href={whatsappLink(payMessage)} target="_blank" rel="noreferrer">Enviar pedido y comprobante por WhatsApp ↗</a><p className="payment-note">La transferencia no confirma por sí sola el stock ni la entrega. Espera la confirmación de Jenny.</p>{result.saved&&<p><Link href="/cuenta">Ver mi historial de pedidos →</Link></p>}</section><aside className="checkout-summary"><h2 className="serif">Resumen de tu selección</h2>{orderSummary.split("\n").filter(Boolean).map((line,i)=><p key={i}>{line}</p>)}<hr/><b>Total Bs {result.total.toFixed(2)}</b></aside></div>:!loaded?<p>Cargando tu cuenta…</p>:cart.lines.length===0?<div className="checkout-note"><p>Tu bolsa está vacía.</p><Link className="button button-orange" href="/catalogo">Volver al catálogo</Link></div>:<div className="checkout-grid"><form className="checkout-form" onSubmit={submit}><h2 className="serif">¿A dónde te lo llevamos?</h2><p className="guest-note">No necesitas registrarte para comprar: continúa como invitada. Inicia sesión solo si quieres guardar este pedido en tu historial.</p><label>Nombre completo<input style={field} required minLength={2} maxLength={120} value={fullName} onChange={e=>setFullName(e.target.value)}/></label><label>Celular<input style={field} required pattern="[0-9+() -]{7,22}" value={phone} onChange={e=>setPhone(e.target.value)} placeholder="+591"/></label><label>Zona o barrio de Santa Cruz<input style={field} required minLength={2} maxLength={140} value={zone} onChange={e=>setZone(e.target.value)} placeholder="Ej. Equipetrol, Centro…"/></label><p className="checkout-disclaimer">Tu solicitud queda pendiente de confirmación. Jenny revisará stock y entrega; el pago se coordina con el QR mostrado después de enviar el pedido.</p>{error&&<p role="alert" className="checkout-error">{error}</p>}<button className="button button-orange" disabled={busy}>{busy?"Preparando…":"Continuar al pago QR"}</button></form><aside className="checkout-summary"><h2 className="serif">Tu selección</h2>{cart.lines.map(x=><p key={x.product.id}><span>{x.quantity} × {x.product.name}</span><b>Bs {(x.product.price*x.quantity).toFixed(2)}</b></p>)}<hr/><b>Total Bs {cart.total.toFixed(2)}</b></aside></div>}<style>{".payment-layout{display:grid;grid-template-columns:1.2fr .8fr;gap:24px;max-width:1050px;margin:22px auto}.payment-success,.checkout-note{background:#fff;padding:30px}.payment-success h2{font-size:35px;margin:12px 0}.payment-success>p,.payment-note{color:#6f655e;line-height:1.7}.success-mark{width:46px;height:46px;border-radius:50%;background:#e6f1e5;color:#3f804b;display:grid;place-items:center;font-size:25px}.qr-card{background:#fffdfb;border:1px solid #eee4dc;padding:18px;margin:22px 0;text-align:center}.qr-card>p{font-size:12px;color:#6f655e;line-height:1.7;max-width:510px;margin:10px auto}.payment-amount{display:grid;gap:6px;background:#fff2e8;padding:15px;margin:10px auto;max-width:360px}.payment-amount small{font-size:9px;letter-spacing:.12em;color:#795e51}.payment-amount b{font-size:28px;color:#b64820}.payment-success>.button{width:100%}.payment-note{font-size:11px}.checkout-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:40px;margin-top:25px}.checkout-form,.checkout-summary{background:white;padding:25px;display:grid;gap:16px;height:fit-content}.checkout-form h2,.checkout-summary h2{font-size:30px;margin:0}.checkout-form label{font-size:12px}.guest-note{font-size:12px;color:#71655d;margin:0}.checkout-disclaimer{font-size:12px;line-height:1.6;color:#71655d;background:#fff7f0;padding:13px}.checkout-error{color:#a33934;background:#fff0ef;padding:12px;font-size:13px}.checkout-summary p{display:flex;justify-content:space-between;gap:12px;font-size:12px;line-height:1.5}.checkout-summary hr{width:100%;border:0;border-top:1px solid #eee2db}.checkout-summary>b{font-size:18px;color:#b64820}.checkout-note{max-width:680px;text-align:center;margin:25px auto}@media(max-width:750px){.checkout-grid,.payment-layout{grid-template-columns:1fr;gap:18px}.checkout-form,.checkout-summary,.payment-success{padding:19px}.payment-success h2{font-size:29px}}"}</style></main>}
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, BadgeCheck, Clipboard, LockKeyhole, PackageCheck, QrCode } from "lucide-react";
+import { useCart } from "@/components/cart";
+import { whatsappLink } from "@/components/whatsapp";
 
+type Reservation = {
+  reservation_code: string;
+  total: number;
+  consultant_name: string;
+  payment_choice: "qr" | "reserve";
+  items_summary: string;
+};
+
+const fieldStyle = {
+  display: "block",
+  width: "100%",
+  padding: "12px 13px",
+  border: "1px solid #ded3cb",
+  background: "#fffaf6",
+  marginTop: 6,
+  borderRadius: 8,
+} as const;
+
+export default function Checkout() {
+  const cart = useCart();
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [zone, setZone] = useState("");
+  const [email, setEmail] = useState("");
+  const [consultantCode, setConsultantCode] = useState("JENNYC13");
+  const [paymentChoice, setPaymentChoice] = useState<"qr" | "reserve">("qr");
+  const [reservation, setReservation] = useState<Reservation | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("consultora");
+    if (code) setConsultantCode(code.toUpperCase());
+  }, []);
+
+  const summary = useMemo(() => cart.lines.map((line) =>
+    `${line.quantity} × ${line.product.name} (cód. ${line.product.sku})`,
+  ).join("\n"), [cart.lines]);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/reservations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer_name: fullName,
+          customer_phone: phone,
+          customer_email: email,
+          delivery_zone: zone,
+          consultant_code: consultantCode,
+          payment_choice: paymentChoice,
+          items: cart.lines.map((line) => ({ sku: line.product.sku, quantity: line.quantity })),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "No se pudo guardar la reserva.");
+      setReservation({ ...(data as Omit<Reservation, "items_summary">), items_summary: summary });
+      cart.clear();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo registrar la reserva.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyCode() {
+    if (!reservation) return;
+    try {
+      await navigator.clipboard.writeText(reservation.reservation_code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  const message = reservation
+    ? `Hola ${reservation.consultant_name} ✨ Mi reserva es ${reservation.reservation_code}.\n${reservation.items_summary}\nTotal: Bs ${reservation.total.toFixed(2)}.\n${reservation.payment_choice === "qr" ? "Te enviaré el comprobante cuando confirme que mi banco muestra el monto correcto." : "Quiero reservar y coordinar el pago contigo."}`
+    : "";
+
+  return <main className="container section checkout-page">
+    <Link className="checkout-back" href="/carrito"><ArrowLeft size={15} /> Volver a mi bolsa</Link>
+    <header className="checkout-head">
+      <span className="eyebrow">RESERVA Y PAGO</span>
+      <h1 className="serif">Un paso más, con calma</h1>
+      <p>Tu reserva quedará asociada a tu consultora. Revisa los datos antes de continuar.</p>
+    </header>
+
+    {reservation ? <div className="reservation-result">
+      <section className="reservation-confirmation">
+        <span className="reservation-success-icon"><PackageCheck size={25} /></span>
+        <span className="eyebrow">RESERVA REGISTRADA</span>
+        <h2 className="serif">Guarda este código</h2>
+        <p>Tu solicitud quedó asociada a <b>{reservation.consultant_name}</b>. Jenny confirmará disponibilidad y entrega.</p>
+        <button className="reservation-code" type="button" onClick={copyCode} aria-label="Copiar código de reserva">
+          <span>{reservation.reservation_code}</span><Clipboard size={17} />
+        </button>
+        <small className="copy-note">{copied ? "Código copiado" : "Comparte este código para consultar tu reserva"}</small>
+        <div className="reservation-total"><span>Total de la reserva</span><b>Bs {reservation.total.toFixed(2)}</b></div>
+        <p className="reservation-attribution"><BadgeCheck size={16} /> Consultora: {reservation.consultant_name}</p>
+
+        {reservation.payment_choice === "qr" ? <section className="mercantil-payment">
+          <div className="mercantil-label"><QrCode size={18} /><span><b>Pago con QR Mercantil Santa Cruz</b><small>Importe de esta reserva</small></span><strong>Bs {reservation.total.toFixed(2)}</strong></div>
+          <div className="mercantil-qr-image"><Image src="/pagos/mercantil-santa-cruz-qr.png" alt="Código QR de cobro Mercantil Santa Cruz proporcionado por Jenny Candia" width={706} height={706} priority sizes="(max-width:680px) 78vw, 340px" /></div>
+          <p className="mercantil-check"><LockKeyhole size={15} /> Antes de confirmar en tu banco, comprueba que muestre <b>Bs {reservation.total.toFixed(2)}</b> y el nombre de Jenny Candia. Si aparece Bs 0,00 o un monto distinto, no completes el pago.</p>
+          <p className="mercantil-note">La imagen compartida muestra Bs 0,00. El total de la reserva aparece aquí, pero este QR todavía no lo incluye automáticamente. El pago se verifica de forma manual.</p>
+        </section> : <div className="reserve-later-note"><PackageCheck size={19} /><span><b>Elegiste reservar y pagar luego.</b><small>Tu solicitud queda pendiente hasta que la consultora confirme disponibilidad y coordine el pago.</small></span></div>}
+
+        <a className="button button-orange reservation-whatsapp" href={whatsappLink(message)} target="_blank" rel="noreferrer">
+          {reservation.payment_choice === "qr" ? "Enviar código y comprobante por WhatsApp ↗" : "Coordinar mi reserva por WhatsApp ↗"}
+        </a>
+        <Link className="reservation-continue" href="/catalogo">Seguir viendo productos</Link>
+      </section>
+      <aside className="reservation-summary"><h2 className="serif">Tu selección</h2>{reservation.items_summary.split("\n").filter(Boolean).map((line) => <p key={line}>{line}</p>)}<hr/><b>Total Bs {reservation.total.toFixed(2)}</b></aside>
+    </div> : cart.lines.length === 0 ? <div className="checkout-empty"><p>Tu bolsa está vacía.</p><Link className="button button-orange" href="/catalogo">Volver al catálogo</Link></div> : <div className="checkout-layout">
+      <form className="checkout-form" onSubmit={submit}>
+        <div><span className="checkout-step">01</span><h2 className="serif">Tus datos de contacto</h2><p className="checkout-helper">No necesitas crear una cuenta. Usaremos estos datos solo para coordinar la reserva.</p></div>
+        <label>Nombre completo<input autoComplete="name" style={fieldStyle} required minLength={2} maxLength={120} value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
+        <label>Celular<input autoComplete="tel" inputMode="tel" style={fieldStyle} required pattern="[0-9+() -]{7,22}" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+591 7XX XXXXX" /></label>
+        <label>Zona o barrio<input style={fieldStyle} required minLength={2} maxLength={140} value={zone} onChange={(event) => setZone(event.target.value)} placeholder="Ej. Equipetrol, Centro…" /></label>
+        <label>Correo <span className="optional-label">opcional</span><input autoComplete="email" type="email" style={fieldStyle} maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@correo.com" /></label>
+        <label>Código de tu consultora<input style={{ ...fieldStyle, textTransform: "uppercase", letterSpacing: ".08em" }} required minLength={4} maxLength={20} value={consultantCode} onChange={(event) => setConsultantCode(event.target.value.toUpperCase())} placeholder="Ej. JENNYC13" /></label>
+
+        <div className="checkout-divider" />
+        <div><span className="checkout-step">02</span><h2 className="serif">¿Cómo quieres continuar?</h2><p className="checkout-helper">La reserva queda pendiente de confirmación de stock.</p></div>
+        <div className="checkout-options">
+          <label className={paymentChoice === "qr" ? "checkout-option selected" : "checkout-option"}>
+            <input type="radio" name="paymentChoice" value="qr" checked={paymentChoice === "qr"} onChange={() => setPaymentChoice("qr")} />
+            <QrCode size={20} /><span><b>Continuar al QR</b><small>Mostramos el total y el QR de Mercantil Santa Cruz.</small></span>
+          </label>
+          <label className={paymentChoice === "reserve" ? "checkout-option selected" : "checkout-option"}>
+            <input type="radio" name="paymentChoice" value="reserve" checked={paymentChoice === "reserve"} onChange={() => setPaymentChoice("reserve")} />
+            <PackageCheck size={20} /><span><b>Reservar y coordinar luego</b><small>Guarda tu solicitud y habla con tu consultora antes de pagar.</small></span>
+          </label>
+        </div>
+        <p className="checkout-disclaimer">La reserva no confirma stock ni marca el pago como recibido. La consultora revisará tu solicitud y confirmará ambos pasos.</p>
+        {error && <p role="alert" className="checkout-error">{error}</p>}
+        <button className="button button-orange checkout-submit" disabled={busy}>{busy ? "Guardando tu reserva…" : paymentChoice === "qr" ? "Crear reserva y ver QR" : "Guardar mi reserva"}</button>
+      </form>
+      <aside className="checkout-summary"><span className="eyebrow">RESUMEN</span><h2 className="serif">Tu bolsa</h2>{cart.lines.map((line) => <p key={line.product.id}><span>{line.quantity} × {line.product.name}<small>Cód. {line.product.sku}</small></span><b>Bs {(line.quantity * line.product.price).toFixed(2)}</b></p>)}<hr/><div className="checkout-grand-total"><span>Total</span><b>Bs {cart.total.toFixed(2)}</b></div><small className="checkout-secure"><LockKeyhole size={14} /> Tus datos se envían de forma segura para registrar la reserva.</small></aside>
+    </div>}
+
+    <style>{`.checkout-page{max-width:1120px}.checkout-back{display:inline-flex;align-items:center;gap:7px;color:#756860;font-size:12px}.checkout-back:hover{color:#a94621}.checkout-head{text-align:center;margin:25px 0 34px}.checkout-head h1{font-size:clamp(40px,6vw,56px);margin:8px 0}.checkout-head p{font-size:13px;color:#746961;line-height:1.6;margin:0}.checkout-layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(290px,.75fr);align-items:start;gap:26px;max-width:1040px;margin:auto}.checkout-form,.checkout-summary,.reservation-confirmation,.reservation-summary{background:#fff;border:1px solid #eee5df;border-radius:18px;box-shadow:0 16px 45px #38261c0b}.checkout-form{display:grid;gap:16px;padding:30px}.checkout-form h2,.checkout-summary h2,.reservation-confirmation h2,.reservation-summary h2{font-size:28px;margin:5px 0}.checkout-form label{font-size:12px;color:#4f443e}.checkout-step{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#f8eee7;color:#a54a23;font-weight:800;font-size:10px}.checkout-helper{font-size:11px;color:#81766e;line-height:1.55;margin:5px 0 0}.optional-label{font-size:10px;color:#a99a90}.checkout-divider{height:1px;background:#eee5df;margin:3px 0}.checkout-options{display:grid;gap:9px}.checkout-option{display:grid;grid-template-columns:18px 21px 1fr;align-items:start;gap:10px;padding:14px;border:1px solid #e8ded7;border-radius:12px;cursor:pointer}.checkout-option.selected{border-color:#c66d43;background:#fffaf6;box-shadow:0 0 0 2px #c66d4312}.checkout-option input{accent-color:#b24c23;margin:3px 0}.checkout-option>svg{color:#a64a25}.checkout-option span{display:grid;gap:4px}.checkout-option b{font-size:12px;color:#30251f}.checkout-option small{font-size:10px;color:#766a62;line-height:1.45}.checkout-disclaimer{font-size:10px;line-height:1.55;color:#796d65;background:#f8f5f2;padding:12px;border-radius:9px;margin:0}.checkout-error{color:#9d332b;background:#fff0ed;padding:12px;border-radius:8px;font-size:12px;margin:0}.checkout-submit{width:100%;justify-content:center}.checkout-summary,.reservation-summary{padding:24px;position:sticky;top:110px}.checkout-summary h2,.reservation-summary h2{font-size:29px}.checkout-summary>p,.reservation-summary>p{display:flex;justify-content:space-between;gap:12px;font-size:11px;line-height:1.5;color:#5f554e}.checkout-summary>p span{max-width:65%}.checkout-summary>p small{display:block;color:#9b8d83}.checkout-summary>p>b{white-space:nowrap;color:#44362f}.checkout-summary hr,.reservation-summary hr{width:100%;border:0;border-top:1px solid #eee5df}.checkout-grand-total{display:flex;justify-content:space-between;align-items:center}.checkout-grand-total b,.reservation-summary>b{font-size:21px;color:#a94621}.checkout-secure{display:flex;align-items:flex-start;gap:6px;margin-top:16px;color:#8a7c73;font-size:10px;line-height:1.45}.checkout-secure svg{flex:none}.checkout-empty{text-align:center;max-width:560px;margin:auto;background:white;border-radius:16px;padding:40px}.reservation-result{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr);gap:22px;max-width:1040px;margin:auto}.reservation-confirmation{padding:30px}.reservation-success-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#e9f3ed;color:#347651;margin-bottom:17px}.reservation-confirmation>p{color:#6e625a;font-size:12px;line-height:1.6}.reservation-code{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;background:#fcf8f4;border:1px dashed #bd7856;border-radius:11px;padding:16px 18px;color:#8f3f20;font-size:23px;font-weight:800;letter-spacing:.12em;cursor:pointer}.copy-note{display:block;margin-top:6px;color:#93867d;font-size:10px}.reservation-total{display:flex;justify-content:space-between;align-items:center;margin-top:19px;padding:15px 0;border-bottom:1px solid #eee5df}.reservation-total span{font-size:12px;color:#786d65}.reservation-total b{font-size:21px;color:#a94621}.reservation-attribution{display:flex;align-items:center;gap:7px;color:#467753!important}.mercantil-payment{margin-top:22px;padding:16px;border:1px solid #e9e3dc;border-radius:14px;background:#fffdfb}.mercantil-label{display:grid;grid-template-columns:21px 1fr auto;align-items:center;gap:9px}.mercantil-label>svg{color:#39734f}.mercantil-label span{display:grid;gap:3px}.mercantil-label b{font-size:12px;color:#30251f}.mercantil-label small{font-size:10px;color:#857970}.mercantil-label strong{font-size:14px;color:#a94621;white-space:nowrap}.mercantil-qr-image{width:min(100%,320px);margin:13px auto 5px;background:#fff;padding:9px;border:1px solid #f0ece7;border-radius:8px}.mercantil-qr-image img{display:block;width:100%;height:auto}.mercantil-check{display:flex;align-items:flex-start;gap:7px;background:#f7f4ef;padding:11px;border-radius:8px;color:#5d524a!important;font-size:10px!important}.mercantil-check svg{flex:none;color:#82745e}.mercantil-note{font-size:10px!important;color:#8a7b70!important}.reserve-later-note{display:flex;align-items:flex-start;gap:10px;background:#f2f7f2;padding:14px;border-radius:10px;color:#3f7653;margin-top:20px}.reserve-later-note svg{flex:none}.reserve-later-note span{display:grid;gap:5px}.reserve-later-note b{font-size:11px}.reserve-later-note small{font-size:10px;line-height:1.5}.reservation-whatsapp{width:100%;justify-content:center;margin-top:20px}.reservation-continue{display:block;text-align:center;font-size:11px;color:#81746b;text-decoration:underline;margin-top:13px}@media(max-width:760px){.checkout-layout,.reservation-result{grid-template-columns:1fr;gap:14px}.checkout-form{padding:21px}.checkout-summary,.reservation-summary{position:static;padding:19px}.reservation-confirmation{padding:22px}.checkout-head{margin:21px 0 24px}.reservation-code{font-size:20px}.mercantil-label{grid-template-columns:20px 1fr}.mercantil-label strong{grid-column:2;justify-self:start;font-size:16px}.mercantil-payment{padding:12px}}`}</style>
+  </main>;
+}

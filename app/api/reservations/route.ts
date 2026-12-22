@@ -1,0 +1,61 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
+
+const reservationSchema = z.object({
+  customer_name: z.string().trim().min(2).max(120),
+  customer_phone: z.string().trim().regex(/^[0-9+() -]{7,22}$/),
+  customer_email: z.union([z.literal(""), z.string().trim().email().max(254)]).optional(),
+  delivery_zone: z.string().trim().min(2).max(140),
+  consultant_code: z.string().trim().min(4).max(20).regex(/^[a-zA-Z0-9-]+$/),
+  payment_choice: z.enum(["qr", "reserve"]),
+  items: z.array(z.object({ sku: z.string().trim().min(1).max(80), quantity: z.number().int().min(1).max(20) })).min(1).max(30),
+});
+
+function config() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return url && key ? { url, key } : null;
+}
+
+export async function POST(request: Request) {
+  const connection = config();
+  if (!connection) {
+    return NextResponse.json({ error: "Las reservas todavía no están conectadas al sistema. Avísale a Jenny para activar la base de datos." }, { status: 503 });
+  }
+
+  const parsed = reservationSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Revisa tus datos y el código de tu consultora." }, { status: 400 });
+
+  const db = createClient(connection.url, connection.key);
+  const { data, error } = await db.rpc("create_guest_reservation", {
+    p_customer_name: parsed.data.customer_name,
+    p_customer_phone: parsed.data.customer_phone,
+    p_customer_email: parsed.data.customer_email || null,
+    p_delivery_zone: parsed.data.delivery_zone,
+    p_consultant_code: parsed.data.consultant_code.toUpperCase(),
+    p_payment_choice: parsed.data.payment_choice,
+    p_items: parsed.data.items,
+  });
+
+  if (error) {
+    if (["42883", "42P01", "PGRST202", "PGRST205"].includes(error.code || "")) {
+      return NextResponse.json({ error: "El sistema de reservas necesita su configuración de Supabase. Avísale a Jenny para activarlo." }, { status: 503 });
+    }
+    const message = error.message.includes("Código de consultora inválido")
+      ? "No encontramos ese código. Revísalo con tu consultora."
+      : error.message.includes("producto ya no está disponible")
+        ? "Un producto cambió de disponibilidad. Actualiza tu bolsa y vuelve a intentar."
+        : "No se pudo registrar la reserva. Inténtalo otra vez o contacta a tu consultora.";
+    return NextResponse.json({ error: message }, { status: 409 });
+  }
+
+  const reservation = Array.isArray(data) ? data[0] : data;
+  if (!reservation?.reservation_code) return NextResponse.json({ error: "No se recibió el código de reserva." }, { status: 500 });
+  return NextResponse.json({
+    reservation_code: reservation.reservation_code,
+    total: Number(reservation.total),
+    consultant_name: reservation.consultant_name,
+    payment_choice: parsed.data.payment_choice,
+  }, { status: 201, headers: { "Cache-Control": "no-store" } });
+}
