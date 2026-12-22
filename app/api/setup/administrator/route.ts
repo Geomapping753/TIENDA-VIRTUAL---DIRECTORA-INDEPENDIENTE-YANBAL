@@ -30,13 +30,20 @@ export async function POST(request: Request) {
   if (existingAdmin) return NextResponse.json({ error: "La administración inicial ya fue activada. Inicia sesión o usa la recuperación de cuenta." }, { status: 409 });
 
   const temporaryPassword = randomBytes(24).toString("base64url");
-  const { data: created, error: createError } = await db.auth.admin.createUser({
+  const { data: invitation, error: createError } = await db.auth.admin.generateLink({
+    type: "invite",
     email: adminEmail,
-    password: temporaryPassword,
-    email_confirm: true,
-    user_metadata: { full_name: "Jenny Candia Quiroz", must_change_password: true },
+    options: { data: { full_name: "Jenny Candia Quiroz", must_change_password: true } },
   });
-  if (createError || !created.user) return NextResponse.json({ error: "No se pudo crear la cuenta inicial. Comprueba que no exista ya en Authentication → Users." }, { status: 502 });
+  if (createError || !invitation.user) {
+    console.error("Initial administrator creation failed", createError?.code, createError?.message);
+    return NextResponse.json({ error: `No se pudo crear la cuenta inicial: ${createError?.message || "Supabase no devolvió el usuario."}` }, { status: 502 });
+  }
+  const { data: created, error: passwordError } = await db.auth.admin.updateUserById(invitation.user.id, { password: temporaryPassword, email_confirm: true, user_metadata: { full_name: "Jenny Candia Quiroz", must_change_password: true } });
+  if (passwordError || !created.user) {
+    await db.auth.admin.deleteUser(invitation.user.id);
+    return NextResponse.json({ error: `No se pudo fijar la contraseña inicial: ${passwordError?.message || "Supabase no devolvió el usuario."}` }, { status: 502 });
+  }
 
   const { error: roleError } = await db.from("profiles").update({ full_name: "Jenny Candia Quiroz", role: "admin" }).eq("id", created.user.id);
   if (roleError) {
