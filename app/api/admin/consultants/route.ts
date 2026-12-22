@@ -36,17 +36,14 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Revisa el nombre, correo y celular." }, { status: 400 });
   const temporaryPassword = randomBytes(24).toString("base64url");
-  const { data: invitation, error: createError } = await db.auth.admin.generateLink({
-    type: "invite",
+  const { data: created, error: createError } = await db.auth.admin.createUser({
     email: parsed.data.email,
-    options: { data: { full_name: parsed.data.display_name, must_change_password: true } },
+    password: temporaryPassword,
+    email_confirm: true,
+    app_metadata: { yanbal_provisioned: true },
+    user_metadata: { full_name: parsed.data.display_name, must_change_password: true },
   });
-  if (createError || !invitation.user) return NextResponse.json({ error: `No se pudo crear la cuenta: ${createError?.message || "Comprueba si el correo ya existe en Authentication → Users."}` }, { status: 502 });
-  const { data: created, error: passwordError } = await db.auth.admin.updateUserById(invitation.user.id, { password: temporaryPassword, email_confirm: true, user_metadata: { full_name: parsed.data.display_name, must_change_password: true } });
-  if (passwordError || !created.user) {
-    await db.auth.admin.deleteUser(invitation.user.id);
-    return NextResponse.json({ error: `No se pudo fijar la contraseña inicial: ${passwordError?.message || "Supabase no devolvió el usuario."}` }, { status: 502 });
-  }
+  if (createError || !created.user) return NextResponse.json({ error: `No se pudo crear la cuenta: ${createError?.message || "Comprueba si el correo ya existe en Authentication → Users."}` }, { status: 502 });
   const { error: roleError } = await db.from("profiles").update({ full_name: parsed.data.display_name, role: "consultant", phone: parsed.data.phone || null }).eq("id", created.user.id);
   if (roleError) {
     await db.auth.admin.deleteUser(created.user.id);

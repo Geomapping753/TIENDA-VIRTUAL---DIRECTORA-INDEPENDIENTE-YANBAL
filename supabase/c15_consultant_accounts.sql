@@ -40,12 +40,12 @@ create policy "User manages own avatar" on storage.objects for all to authentica
 using (bucket_id='consultant-avatars' and (storage.foldername(name))[1]=auth.uid()::text)
 with check (bucket_id='consultant-avatars' and (storage.foldername(name))[1]=auth.uid()::text);
 
--- Bloquea altas públicas directas de auth.users. El servidor puede crear cuentas confirmadas
--- con contraseña temporal; el registro público no puede fijar email_confirmed_at.
+-- Bloquea altas públicas directas. Solo el servidor privilegiado puede marcar
+-- yanbal_provisioned en app_metadata para crear cuentas con contraseña temporal.
 create or replace function public.handle_auth_user_created()
 returns trigger language plpgsql security definer set search_path=public as $$
 begin
- if new.invited_at is null and new.email_confirmed_at is null then raise exception 'El registro está cerrado. Solicita una cuenta a la administración.'; end if;
+ if new.invited_at is null and new.email_confirmed_at is null and coalesce(new.raw_app_meta_data->>'yanbal_provisioned','false') <> 'true' then raise exception 'El registro está cerrado. Solicita una cuenta a la administración.'; end if;
  insert into public.profiles(id,full_name) values(new.id,coalesce(new.raw_user_meta_data->>'full_name',''))
  on conflict(id) do nothing;
  return new;
@@ -62,5 +62,5 @@ $$;
 revoke all on function public.admin_consultant_stats() from public,anon,authenticated;
 grant execute on function public.admin_consultant_stats() to service_role;
 
--- Las altas privilegiadas del servidor fijan email_confirmed_at, asignan el rol y enlazan el código.
+-- Las altas privilegiadas del servidor quedan marcadas en app_metadata, asignan el rol y enlazan el código.
 -- Las contraseñas temporales se generan y se entregan una sola vez por HTTPS; nunca se guardan aquí.
