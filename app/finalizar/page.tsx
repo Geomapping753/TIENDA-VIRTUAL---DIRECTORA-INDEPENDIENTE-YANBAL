@@ -14,6 +14,10 @@ type Reservation = {
   payment_choice: "qr" | "reserve";
   items_summary: string;
   payment_qr_url: string | null;
+  payment_qr_data: string | null;
+  payment_qr_expires_at: string | null;
+  payment_dynamic: boolean;
+  payment_automatic_confirmation: boolean;
 };
 type Consultant = { code: string; display_name: string; payment_qr_url: string | null };
 
@@ -122,8 +126,8 @@ export default function Checkout() {
 
         {reservation.payment_choice === "qr" ? <section className="mercantil-payment">
           <div className="mercantil-label"><QrCode size={18} /><span><b>Pago por QR de tu consultora</b><small>Importe de esta reserva · {reservation.consultant_name}</small></span><strong>Bs {reservation.total.toFixed(2)}</strong></div>
-          {reservation.payment_qr_url ? <div className="mercantil-qr-image"><Image src={reservation.payment_qr_url} alt={`Código QR de pago de ${reservation.consultant_name}`} width={600} height={600} priority unoptimized sizes="(max-width:680px) 78vw, 340px" /></div> : <div className="consultant-qr-pending"><QrCode size={23}/><b>El QR de esta consultora aún no está configurado</b><span>Tu reserva ya quedó vinculada. Contacta a {reservation.consultant_name} para recibir sus datos de pago verificados.</span></div>}
-          {reservation.payment_qr_url && <p className="mercantil-check"><LockKeyhole size={15} /> Confirma en tu banco que el beneficiario sea {reservation.consultant_name} y que el importe sea Bs {reservation.total.toFixed(2)}. Esta imagen de QR no cambia automáticamente con la deuda; si el banco muestra otro monto, no completes el pago.</p>}
+          {reservation.payment_qr_data ? <div className="mercantil-qr-image"><img src={`data:image/png;base64,${reservation.payment_qr_data}`} alt={`QR dinámico por Bs ${reservation.total.toFixed(2)} a ${reservation.consultant_name}`} /></div> : reservation.payment_qr_url ? <div className="mercantil-qr-image"><Image src={reservation.payment_qr_url} alt={`QR fijo de pago de ${reservation.consultant_name}`} width={600} height={600} priority unoptimized sizes="(max-width:680px) 78vw, 340px" /></div> : <div className="consultant-qr-pending"><QrCode size={23}/><b>El pago QR por monto exacto aún no está habilitado</b><span>La reserva quedó vinculada a {reservation.consultant_name}. Contacta a la consultora para coordinar el pago.</span></div>}
+          {reservation.payment_qr_data ? <p className="mercantil-check"><LockKeyhole size={15} /> Este QR se generó para Bs {reservation.total.toFixed(2)}.{reservation.payment_qr_expires_at ? ` Vence ${new Date(reservation.payment_qr_expires_at).toLocaleString("es-BO")}.` : ""} {reservation.payment_automatic_confirmation ? "El sistema confirmará el pago con el proveedor." : "La consultora debe verificar el pago en su panel."}</p> : reservation.payment_qr_url && <p className="mercantil-check"><LockKeyhole size={15} /> Este es un QR fijo: revisa que tu banco muestre exactamente Bs {reservation.total.toFixed(2)} y el nombre de {reservation.consultant_name} antes de pagar.</p>}
         </section> : <div className="reserve-later-note"><PackageCheck size={19} /><span><b>Elegiste reservar y pagar luego.</b><small>Tu solicitud queda pendiente hasta que la consultora confirme disponibilidad y coordine el pago.</small></span></div>}
 
         <a className="button button-orange reservation-whatsapp" href={whatsappLink(message)} target="_blank" rel="noreferrer">

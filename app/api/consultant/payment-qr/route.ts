@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 
 export const runtime = "nodejs";
 
@@ -15,14 +16,34 @@ async function consultant(request: Request) {
   const db = createClient(url, service);
   const { data: profile } = await db.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
   if (profile?.role !== "consultant") return null;
-  const { data: linked } = await db.from("consultant_codes").select("id,code,payment_qr_url").eq("auth_user_id", auth.user.id).maybeSingle();
+  let { data: linked } = await db.from("consultant_codes").select("id,code,payment_qr_url,payment_establishment_id,payment_establishment_name").eq("auth_user_id", auth.user.id).maybeSingle();
+  if (!linked) {
+    const fallback = await db.from("consultant_codes").select("id,code,payment_qr_url").eq("auth_user_id", auth.user.id).maybeSingle();
+    linked = fallback.data ? { ...fallback.data, payment_establishment_id: null, payment_establishment_name: null } : null;
+  }
   return linked ? { db, url, userId: auth.user.id, linked } : null;
 }
 
 export async function GET(request: Request) {
   const access = await consultant(request);
   if (!access) return NextResponse.json({ error: "No se encontró una cuenta de consultora activa." }, { status: 403 });
-  return NextResponse.json({ payment_qr_url: access.linked.payment_qr_url }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ payment_qr_url: access.linked.payment_qr_url, payment_establishment_id: access.linked.payment_establishment_id, payment_establishment_name: access.linked.payment_establishment_name }, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function PATCH(request: Request) {
+  const access = await consultant(request);
+  if (!access) return NextResponse.json({ error: "No se encontró una cuenta de consultora activa." }, { status: 403 });
+  const parsed = z.object({
+    payment_establishment_id: z.union([z.literal(""), z.string().trim().regex(/^\d{1,15}$/)]),
+    payment_establishment_name: z.string().trim().min(2).max(120),
+  }).safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Revisa el ID y el nombre del establecimiento aprobado por ATC." }, { status: 400 });
+  const { error } = await access.db.from("consultant_codes").update({
+    payment_establishment_id: parsed.data.payment_establishment_id || null,
+    payment_establishment_name: parsed.data.payment_establishment_name,
+  }).eq("auth_user_id", access.userId);
+  if (error) return NextResponse.json({ error: "No se pudo guardar el establecimiento. Confirma que c18 esté aplicada y que el ID esté habilitado." }, { status: 503 });
+  return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { campaign } from "@/lib/products";
+import { createRedEnlaceQr, hasRedEnlaceConfig } from "@/lib/redenlace";
 
 const reservationSchema = z.object({
   customer_name: z.string().trim().min(2).max(120),
@@ -58,12 +59,45 @@ export async function POST(request: Request) {
 
   const reservation = Array.isArray(data) ? data[0] : data;
   if (!reservation?.reservation_code) return NextResponse.json({ error: "No se recibió el código de reserva." }, { status: 500 });
-  const { data: consultant } = await db.from("consultant_codes").select("payment_qr_url").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
+  let { data: consultant } = await db.from("consultant_codes").select("payment_qr_url,payment_establishment_id,payment_establishment_name").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
+  if (!consultant) {
+    const fallback = await db.from("consultant_codes").select("payment_qr_url").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
+    consultant = fallback.data as typeof consultant;
+  }
+  let dynamicQr: { reference: string; qr: string; expiresAt: string | null } | null = null;
+  let automaticConfirmation = false;
+  if (parsed.data.payment_choice === "qr" && hasRedEnlaceConfig() && consultant?.payment_establishment_id && consultant.payment_establishment_name) {
+    try {
+      const baseUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") || new URL(request.url).origin;
+      const created = await createRedEnlaceQr({
+        amount: Number(reservation.total),
+        reference: reservation.reservation_code,
+        consultantEstablishmentId: consultant.payment_establishment_id,
+        consultantEstablishmentName: consultant.payment_establishment_name,
+        webhookUrl: `${baseUrl}/api/payments/redenlace/webhook`,
+      });
+      if (created.configured) {
+        dynamicQr = { reference: created.reference, qr: created.qr, expiresAt: created.expiresAt };
+        const { error: savePaymentError } = await db.from("reservations").update({
+          payment_provider_reference: created.reference,
+          payment_qr_data: created.qr,
+          payment_qr_expires_at: created.expiresAt,
+        }).eq("reservation_code", reservation.reservation_code);
+        automaticConfirmation = !savePaymentError;
+      }
+    } catch {
+      // Keep the saved order and its consultant QR available if the gateway is temporarily offline.
+    }
+  }
   return NextResponse.json({
     reservation_code: reservation.reservation_code,
     total: Number(reservation.total),
     consultant_name: reservation.consultant_name,
     payment_choice: parsed.data.payment_choice,
-    payment_qr_url: consultant?.payment_qr_url || null,
+    payment_qr_url: dynamicQr ? null : consultant?.payment_qr_url || null,
+    payment_qr_data: dynamicQr?.qr || null,
+    payment_qr_expires_at: dynamicQr?.expiresAt || null,
+    payment_dynamic: Boolean(dynamicQr),
+    payment_automatic_confirmation: automaticConfirmation,
   }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
