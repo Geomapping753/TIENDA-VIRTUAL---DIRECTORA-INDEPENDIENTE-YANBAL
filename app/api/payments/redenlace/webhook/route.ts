@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { sendPaymentConfirmedEmails } from "@/lib/order-email";
 
 export const runtime = "nodejs";
 
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
   if (!url || !service) return NextResponse.json({ error: "Base de datos no configurada." }, { status: 503 });
   const db = createClient(url, service);
   const { data: reservation, error } = await db.from("reservations")
-    .select("id,reservation_code,total,payment_provider_reference,payment_status")
+    .select("id,reservation_code,customer_name,customer_email,customer_phone,delivery_zone,payment_choice,total,payment_provider_reference,payment_status,consultant:consultant_codes(display_name,email),reservation_items(product_name,quantity,unit_price)")
     .eq("reservation_code", originReference).maybeSingle();
   if (error) return NextResponse.json({ error: "No se pudo comprobar el pedido." }, { status: 503 });
   if (!reservation || reservation.payment_provider_reference !== providerReference) return NextResponse.json({ error: "El QR no coincide con el pedido." }, { status: 404 });
@@ -40,5 +41,19 @@ export async function POST(request: Request) {
   if (reservation.payment_status === "paid") return NextResponse.json({ ok: true, already_paid: true });
   const { error: updateError } = await db.from("reservations").update({ payment_status: "paid", updated_at: new Date().toISOString() }).eq("id", reservation.id);
   if (updateError) return NextResponse.json({ error: "No se pudo registrar la confirmación." }, { status: 503 });
-  return NextResponse.json({ ok: true });
+  const consultant = Array.isArray(reservation.consultant) ? reservation.consultant[0] : reservation.consultant;
+  const emails = await sendPaymentConfirmedEmails({
+    reservationCode: reservation.reservation_code,
+    customerName: reservation.customer_name,
+    customerEmail: reservation.customer_email,
+    customerPhone: reservation.customer_phone,
+    deliveryZone: reservation.delivery_zone,
+    consultantName: consultant?.display_name || "Tu consultora",
+    consultantEmail: consultant?.email || null,
+    total: Number(reservation.total),
+    paymentChoice: reservation.payment_choice,
+    paymentStatus: "paid",
+    items: reservation.reservation_items || [],
+  });
+  return NextResponse.json({ ok: true, notification_emails: emails });
 }

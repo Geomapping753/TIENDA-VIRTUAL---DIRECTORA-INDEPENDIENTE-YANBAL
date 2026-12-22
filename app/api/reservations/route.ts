@@ -3,11 +3,12 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { campaign } from "@/lib/products";
 import { createRedEnlaceQr, hasRedEnlaceConfig } from "@/lib/redenlace";
+import { sendOrderReceivedEmails } from "@/lib/order-email";
 
 const reservationSchema = z.object({
   customer_name: z.string().trim().min(2).max(120),
   customer_phone: z.string().trim().regex(/^[0-9+() -]{7,22}$/),
-  customer_email: z.union([z.literal(""), z.string().trim().email().max(254)]).optional(),
+  customer_email: z.string().trim().email().max(254),
   delivery_zone: z.string().trim().min(2).max(140),
   consultant_code: z.string().trim().min(4).max(20).regex(/^[a-zA-Z0-9-]+$/),
   payment_choice: z.enum(["qr", "reserve"]),
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
   const reservationArgs = {
     p_customer_name: parsed.data.customer_name,
     p_customer_phone: parsed.data.customer_phone,
-    p_customer_email: parsed.data.customer_email || null,
+    p_customer_email: parsed.data.customer_email,
     p_delivery_zone: parsed.data.delivery_zone,
     p_consultant_code: parsed.data.consultant_code.toUpperCase(),
     p_payment_choice: parsed.data.payment_choice,
@@ -59,10 +60,15 @@ export async function POST(request: Request) {
 
   const reservation = Array.isArray(data) ? data[0] : data;
   if (!reservation?.reservation_code) return NextResponse.json({ error: "No se recibió el código de reserva." }, { status: 500 });
-  let { data: consultant } = await db.from("consultant_codes").select("payment_qr_url,payment_establishment_id,payment_establishment_name").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
+  let { data: consultant } = await db.from("consultant_codes").select("display_name,email,auth_user_id,payment_qr_url,payment_establishment_id,payment_establishment_name").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
   if (!consultant) {
-    const fallback = await db.from("consultant_codes").select("payment_qr_url").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
+    const fallback = await db.from("consultant_codes").select("display_name,email,auth_user_id,payment_qr_url").eq("code", parsed.data.consultant_code.toUpperCase()).maybeSingle();
     consultant = fallback.data as typeof consultant;
+  }
+  let consultantEmail = consultant?.email || null;
+  if (!consultantEmail && consultant?.auth_user_id) {
+    const { data: account } = await db.auth.admin.getUserById(consultant.auth_user_id);
+    consultantEmail = account.user?.email || null;
   }
   let dynamicQr: { reference: string; qr: string; expiresAt: string | null } | null = null;
   let automaticConfirmation = false;
@@ -89,6 +95,20 @@ export async function POST(request: Request) {
       // Keep the saved order and its consultant QR available if the gateway is temporarily offline.
     }
   }
+  const { data: emailItems } = await db.from("reservation_items").select("product_name,quantity,unit_price").eq("reservation_id", reservation.reservation_id);
+  const emails = await sendOrderReceivedEmails({
+    reservationCode: reservation.reservation_code,
+    customerName: parsed.data.customer_name,
+    customerEmail: parsed.data.customer_email,
+    customerPhone: parsed.data.customer_phone,
+    deliveryZone: parsed.data.delivery_zone,
+    consultantName: reservation.consultant_name || consultant?.display_name || "Tu consultora",
+    consultantEmail,
+    total: Number(reservation.total),
+    paymentChoice: parsed.data.payment_choice,
+    paymentStatus: "pending",
+    items: emailItems || [],
+  });
   return NextResponse.json({
     reservation_code: reservation.reservation_code,
     total: Number(reservation.total),
@@ -99,5 +119,6 @@ export async function POST(request: Request) {
     payment_qr_expires_at: dynamicQr?.expiresAt || null,
     payment_dynamic: Boolean(dynamicQr),
     payment_automatic_confirmation: automaticConfirmation,
+    notification_emails: emails,
   }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }

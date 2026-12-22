@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { sendPaymentConfirmedEmails } from "@/lib/order-email";
 
 async function admin(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -57,7 +58,28 @@ export async function PATCH(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Actualización inválida." }, { status: 400 });
   const { reservation_code, ...changes } = parsed.data;
+  const { data: before } = await db.from("reservations")
+    .select("id,reservation_code,customer_name,customer_email,customer_phone,delivery_zone,payment_choice,payment_status,total,consultant:consultant_codes(display_name,email),reservation_items(product_name,quantity,unit_price)")
+    .eq("reservation_code", reservation_code).maybeSingle();
+  if (!before) return NextResponse.json({ error: "No se encontró ese pedido." }, { status: 404 });
   const { error } = await db.from("reservations").update({ ...changes, updated_at: new Date().toISOString() }).eq("reservation_code", reservation_code);
   if (error) return NextResponse.json({ error: "No se pudo actualizar la reserva." }, { status: 500 });
+  if (changes.payment_status === "paid" && before.payment_status !== "paid") {
+    const consultant = Array.isArray(before.consultant) ? before.consultant[0] : before.consultant;
+    const notification_emails = await sendPaymentConfirmedEmails({
+      reservationCode: before.reservation_code,
+      customerName: before.customer_name,
+      customerEmail: before.customer_email,
+      customerPhone: before.customer_phone,
+      deliveryZone: before.delivery_zone,
+      consultantName: consultant?.display_name || "Tu consultora",
+      consultantEmail: consultant?.email || null,
+      total: Number(before.total),
+      paymentChoice: before.payment_choice,
+      paymentStatus: "paid",
+      items: before.reservation_items || [],
+    });
+    return NextResponse.json({ ok: true, notification_emails });
+  }
   return NextResponse.json({ ok: true });
 }

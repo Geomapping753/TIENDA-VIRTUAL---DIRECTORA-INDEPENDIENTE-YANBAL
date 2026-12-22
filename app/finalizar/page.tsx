@@ -18,6 +18,7 @@ type Reservation = {
   payment_qr_expires_at: string | null;
   payment_dynamic: boolean;
   payment_automatic_confirmation: boolean;
+  notification_emails: { customer: boolean; consultant: boolean };
 };
 type Consultant = { code: string; display_name: string; payment_qr_url: string | null };
 
@@ -117,6 +118,7 @@ export default function Checkout() {
         <span className="eyebrow">RESERVA REGISTRADA</span>
         <h2 className="serif">Guarda este código</h2>
         <p>Tu solicitud quedó asociada a <b>{reservation.consultant_name}</b>. Ella confirmará disponibilidad y entrega.</p>
+        <p className="checkout-email-status">{reservation.notification_emails?.customer && reservation.notification_emails?.consultant ? "Enviamos el detalle del pedido a tu correo y avisamos a tu consultora." : reservation.notification_emails?.customer ? "Enviamos el detalle a tu correo. La consultora recibirá el aviso en su panel." : "El pedido quedó guardado, pero el correo no pudo enviarse. Conserva este código y contacta a tu consultora."}</p>
         <button className="reservation-code" type="button" onClick={copyCode} aria-label="Copiar código de reserva">
           <span>{reservation.reservation_code}</span><Clipboard size={17} />
         </button>
@@ -142,7 +144,7 @@ export default function Checkout() {
         <label>Nombre completo<input autoComplete="name" style={fieldStyle} required minLength={2} maxLength={120} value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
         <label>Celular<input autoComplete="tel" inputMode="tel" style={fieldStyle} required pattern="[0-9+() -]{7,22}" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+591 7XX XXXXX" /></label>
         <label>Zona o barrio<input style={fieldStyle} required minLength={2} maxLength={140} value={zone} onChange={(event) => setZone(event.target.value)} placeholder="Ej. Equipetrol, Centro…" /></label>
-        <label>Correo <span className="optional-label">opcional</span><input autoComplete="email" type="email" style={fieldStyle} maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@correo.com" /></label>
+        <label>Correo electrónico<input autoComplete="email" type="email" style={fieldStyle} required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@correo.com" /><small>Te enviaremos el resumen y el estado de tu pedido.</small></label>
         <label>¿Qué consultora te recomendó?<select style={fieldStyle} required value={consultantCode} onChange={(event) => setConsultantCode(event.target.value)}><option value="" disabled>Selecciona una consultora</option>{consultants.map((consultant) => <option key={consultant.code} value={consultant.code}>{consultant.display_name}</option>)}</select></label>
 
         <div className="checkout-divider" />
