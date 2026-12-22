@@ -9,6 +9,7 @@ alter table public.consultant_codes add column if not exists auth_user_id uuid u
 alter table public.consultant_codes add column if not exists payment_qr_url text;
 alter table public.consultant_codes add column if not exists avatar_url text;
 alter table public.consultant_codes add column if not exists email text;
+create unique index if not exists one_primary_admin_account on public.profiles(role) where role='admin';
 
 -- Solicitudes de reserva: cada consultora solo puede leer las propias.
 drop policy if exists "Consultant reads own reservations" on public.reservations;

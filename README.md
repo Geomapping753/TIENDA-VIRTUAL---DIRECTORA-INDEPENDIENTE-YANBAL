@@ -23,7 +23,8 @@ Requisitos: Node.js 20+ y un proyecto Supabase.
 2. Configura NEXT_PUBLIC_SITE_URL, NEXT_PUBLIC_WHATSAPP_NUMBER, NEXT_PUBLIC_SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY. El número de WhatsApp debe tener formato internacional, solo dígitos.
 3. Ejecuta en orden `supabase/schema.sql`, `supabase/c13_accounts.sql`, `supabase/c14_reservations.sql` y `supabase/c15_consultant_accounts.sql` desde el SQL Editor de Supabase. Revisa los registros de demostración antes de ofrecer productos.
 4. En Supabase Auth, confirma que los correos de invitación estén configurados. La autoinscripción pública queda bloqueada por la migración c15; las cuentas se crean desde el panel de administración.
-5. Ejecuta npm install y npm run dev.
+5. Para activar a Jenny por primera vez, configura en Netlify `YANBAL_ADMIN_EMAIL` con su correo y `YANBAL_BOOTSTRAP_TOKEN` con 32 bytes aleatorios como mínimo. Abre `/activar-administracion`, introduce el correo y token, y envía la invitación. El endpoint se cierra cuando ya existe un perfil admin.
+6. Ejecuta npm install y npm run dev.
 
 No expongas SUPABASE_SERVICE_ROLE_KEY al navegador ni la uses con prefijo NEXT_PUBLIC_.
 
@@ -47,7 +48,7 @@ Sin configuración de Supabase, el sitio muestra productos y stock de demostraci
 
 Las reservas quedan guardadas con código, consultora, datos de contacto y productos, y esperan confirmación de stock. Cada consultora invitada ve únicamente sus reservas; la administración puede verlas todas y consultar estadísticas históricas de pagos confirmados. Los QR se vinculan a la cuenta de la consultora, pero una imagen estática no cambia el monto de la deuda. La clienta debe comprobar beneficiario e importe en la app bancaria; si no coinciden, no debe pagar. El pago se confirma manualmente. El QR dinámico y la conciliación automática requieren documentación y acceso comercial a una API bancaria o pasarela aprobada.
 
-Para activar la cuenta administradora de Jenny, primero debe existir una identidad de Auth creada mediante invitación a un correo real que ella controle. Después, un administrador técnico debe asignar `profiles.role = 'admin'` a ese UUID verificado desde el SQL Editor de Supabase. No se guardan contraseñas en el repositorio, en SQL ni en variables públicas. Supabase Auth requiere correo o teléfono para invitar y recuperar cuentas; el nombre de usuario `jenny.candia` por sí solo no basta para crear una identidad recuperable.
+Para activar la cuenta administradora de Jenny, se usa la ruta protegida `/activar-administracion` con el correo autorizado y una clave privada de inicio configurada en Netlify. Supabase envía una invitación para que Jenny elija su propia contraseña. El endpoint deja de funcionar cuando ya existe una cuenta admin. No se guardan contraseñas en el repositorio, en SQL ni en variables públicas. Supabase Auth requiere correo o teléfono para invitar y recuperar cuentas; el nombre de usuario `jenny.candia` por sí solo no basta para crear una identidad recuperable.
 
 El formulario guarda postulaciones si Supabase está configurado. Falta configurar limitación de frecuencia y protección antispam para formularios públicos. Confirma el aviso de privacidad y consentimiento con Jenny antes de publicar. Las postulaciones se consultan en la tabla consultant_applications.
 
