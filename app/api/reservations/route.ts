@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { campaign } from "@/lib/products";
 
 const reservationSchema = z.object({
   customer_name: z.string().trim().min(2).max(120),
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
     p_consultant_code: parsed.data.consultant_code.toUpperCase(),
     p_payment_choice: parsed.data.payment_choice,
     p_items: parsed.data.items,
+    p_campaign: campaign.name,
   });
 
   if (error) {
