@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { campaign } from "@/lib/products";
+import { createRedEnlaceQr, hasRedEnlaceConfig } from "@/lib/redenlace";
 import { sendOrderReceivedEmails } from "@/lib/order-email";
 
 const reservationSchema = z.object({
@@ -81,6 +82,31 @@ export async function POST(request: Request) {
     const { data: account } = await db.auth.admin.getUserById(consultant.auth_user_id);
     consultantEmail = account.user?.email || null;
   }
+  let dynamicQr: { reference: string; qr: string; expiresAt: string | null } | null = null;
+  let automaticConfirmation = false;
+  if (parsed.data.payment_choice === "qr" && hasRedEnlaceConfig() && consultant?.payment_establishment_id && consultant.payment_establishment_name) {
+    try {
+      const baseUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") || new URL(request.url).origin;
+      const created = await createRedEnlaceQr({
+        amount: Number(reservation.total),
+        reference: reservation.reservation_code,
+        consultantEstablishmentId: consultant.payment_establishment_id,
+        consultantEstablishmentName: consultant.payment_establishment_name,
+        webhookUrl: `${baseUrl}/api/payments/redenlace/webhook`,
+      });
+      if (created.configured) {
+        dynamicQr = { reference: created.reference, qr: created.qr, expiresAt: created.expiresAt };
+        const { error: savePaymentError } = await db.from("reservations").update({
+          payment_provider_reference: created.reference,
+          payment_qr_data: created.qr,
+          payment_qr_expires_at: created.expiresAt,
+        }).eq("reservation_code", reservation.reservation_code);
+        automaticConfirmation = !savePaymentError;
+      }
+    } catch {
+      // Falls back to Yape's QR with the total shown for manual entry.
+    }
+  }
   const { data: emailItems } = await db.from("reservation_items").select("product_name,quantity,unit_price").eq("reservation_id", reservation.reservation_id);
   const emails = await sendOrderReceivedEmails({
     reservationCode: reservation.reservation_code,
@@ -101,11 +127,11 @@ export async function POST(request: Request) {
     consultant_name: reservation.consultant_name,
     payment_choice: parsed.data.payment_choice,
     // This fixed Yape QR requires the customer to enter the server-calculated total manually.
-    payment_qr_url: parsed.data.payment_choice === "qr" ? "/pagos/yape-qr.png" : null,
-    payment_qr_data: null,
-    payment_qr_expires_at: null,
-    payment_dynamic: false,
-    payment_automatic_confirmation: false,
+    payment_qr_url: parsed.data.payment_choice === "qr" && !dynamicQr ? "/pagos/yape-qr.png" : null,
+    payment_qr_data: dynamicQr?.qr || null,
+    payment_qr_expires_at: dynamicQr?.expiresAt || null,
+    payment_dynamic: Boolean(dynamicQr),
+    payment_automatic_confirmation: automaticConfirmation,
     notification_emails: emails,
   }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
