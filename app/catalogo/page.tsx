@@ -1,64 +1,353 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
-import { Search, Sparkles, ChevronLeft, ChevronRight, ChevronDown, SlidersHorizontal } from "lucide-react";
-import { categories, campaign } from "@/lib/products";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import {
+  ArrowRight,
+  ArrowUpDown,
+  BadgeCheck,
+  FileSpreadsheet,
+  PackageSearch,
+  Search,
+  Sparkles,
+  Truck,
+  X,
+} from "lucide-react";
+import { campaign, categoryInfo } from "@/lib/products";
 import { ProductCard } from "@/components/product-card";
 import { useProducts } from "@/components/use-products";
 
-const visibleCategories = categories.filter(c => c !== "Todos");
-const colorClasses = ["rose", "sand", "sage", "lavender", "sky", "peach", "cream"];
+type SortKey = "featured" | "price-asc" | "price-desc" | "discount" | "name";
+
+const sortOptions: { value: SortKey; label: string }[] = [
+  { value: "featured", label: "Destacados primero" },
+  { value: "price-asc", label: "Precio: menor a mayor" },
+  { value: "price-desc", label: "Precio: mayor a menor" },
+  { value: "discount", label: "Mayor descuento" },
+  { value: "name", label: "Nombre A – Z" },
+];
+
+const normalize = (value: string) =>
+  value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+const discountOf = (regular?: number, price?: number) =>
+  regular && price && regular > price ? 1 - price / regular : 0;
 
 export default function Catalog() {
+  const { items, loading } = useProducts();
   const [cat, setCat] = useState("Todos");
   const [q, setQ] = useState("");
-  const [offersOpen, setOffersOpen] = useState(true);
-  const [categoriesOpen, setCategoriesOpen] = useState(true);
-  const { items, loading } = useProducts();
-  const rows = useRef<Record<string, HTMLDivElement | null>>({});
-  const filtered = useMemo(() => items.filter(p =>
-    (p.name.toLowerCase().includes(q.toLowerCase()) || p.category.toLowerCase().includes(q.toLowerCase()) || p.sku.includes(q))
-  ), [q, items]);
-  const shownCategories = cat === "Todos" ? visibleCategories : [cat];
-  const sectionProducts = (category: string) => filtered.filter(p => p.category === category);
-  const scrollToCategory = (category: string) => {
-    setCat(category);
-    window.setTimeout(() => rows.current[category]?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-  };
-  const slide = (category: string, direction: number) => rows.current[category]?.scrollBy({ left: direction * 700, behavior: "smooth" });
+  const [sort, setSort] = useState<SortKey>("featured");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
 
-  return <main className="catalog-page">
-    <section className="catalog-banner"><div className="container catalog-banner-content">
-      <div><span className="catalog-kicker"><Sparkles size={14} /> BELLEZA QUE INSPIRA · SANTA CRUZ</span><h1 className="serif">Catálogo <em>Yanbal</em></h1><p>Explora tus favoritos por categoría y arma tu pedido con asesoría cercana.</p></div>
-      <div className="campaign-mark"><small>CAMPAÑA</small><b>C13</b><span>BOLIVIA · 2026</span></div>
-    </div></section>
-    <section className="container catalog-content">
-      <div className="catalog-search-row"><label className="catalog-search"><Search size={21} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Busca por nombre o código" aria-label="Buscar productos por nombre o código" />{q && <button onClick={() => setQ("")} aria-label="Limpiar búsqueda">×</button>}</label><div className="campaign-note"><Sparkles size={15}/><span><b>Precios de revista · Campaña {campaign.name}</b><small>Vigentes según esta campaña, sujetos a disponibilidad y hasta agotar stock.</small></span></div></div>
-      <div className="catalog-layout">
-        <aside className="catalog-sidebar">
-          <div className="sidebar-heading"><SlidersHorizontal size={18}/><h2>Realizar pedido</h2></div>
-          <div className="personal-order"><span>Pedido personal</span><small>Agrega productos y revisa tu bolsa al finalizar.</small></div>
-          <button className="sidebar-toggle" onClick={() => setOffersOpen(!offersOpen)} aria-expanded={offersOpen}>Ofertas de catálogo <ChevronDown className={offersOpen ? "rotated" : ""} size={20}/></button>
-          {offersOpen && <div className="sidebar-links"><button onClick={() => scrollToCategory("Combos")}>Sets y combos</button><a href="/ofertas">Ofertas de campaña ↗</a><button onClick={() => scrollToCategory("Todos")}>Novedades C13</button></div>}
-          <button className="sidebar-toggle" onClick={() => setCategoriesOpen(!categoriesOpen)} aria-expanded={categoriesOpen}>Categorías <ChevronDown className={categoriesOpen ? "rotated" : ""} size={20}/></button>
-          {categoriesOpen && <div className="sidebar-links category-links"><button className={cat === "Todos" ? "selected" : ""} onClick={() => {setCat("Todos");window.scrollTo({top:0,behavior:"smooth"})}}>Ver todo el catálogo <span>{filtered.length}</span></button>{visibleCategories.map(category => <button key={category} className={cat === category ? "selected" : ""} onClick={() => scrollToCategory(category)}>{category}<span>{sectionProducts(category).length}</span></button>)}</div>}
-          <div className="sidebar-campaign"><span>CAMPAÑA C13</span><b>Bolivia · 2026</b><small>Consulta siempre el precio publicado para esta campaña.</small></div>
-        </aside>
-        <div className="catalog-sections">
-          {shownCategories.map((category, index) => {
-            const products = sectionProducts(category);
-            if (!products.length) return null;
-            const color = colorClasses[index % colorClasses.length];
-            return <section className={`category-section ${color}`} key={category}>
-              <header className="category-section-heading"><div><span className="eyebrow">CAMPAÑA {campaign.name}</span><h2 className="serif">{category}</h2><p>{products.length} {products.length === 1 ? "producto" : "productos"} · precios de revista C13</p></div><div className="carousel-actions"><button onClick={() => slide(category, -1)} aria-label={`Anterior en ${category}`}><ChevronLeft/></button><button onClick={() => slide(category, 1)} aria-label={`Siguiente en ${category}`}><ChevronRight/></button></div></header>
-              <div className="product-rail" ref={el => { rows.current[category] = el }}>{products.map(p => <ProductCard key={p.id} p={p} />)}</div>
-              <div className="rail-footer"><span>Desliza para ver más</span><button onClick={() => {setCat(category);window.scrollTo({top:0,behavior:"smooth"})}}>Ver categoría completa <ChevronRight size={16}/></button></div>
-            </section>;
-          })}
-          {loading && <div className="loading-note">Actualizando productos e inventario…</div>}
-          {!loading && filtered.length === 0 && <div className="catalog-empty"><h3 className="serif">No encontramos productos con esa búsqueda</h3><button onClick={() => {setQ("");setCat("Todos")}}>Ver todo el catálogo</button></div>}
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("categoria") || params.get("cat");
+    if (!raw) return;
+    const match = categoryInfo.find(
+      (info) => info.slug === raw.toLowerCase() || normalize(info.name) === normalize(raw),
+    );
+    if (match) setCat(match.name);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (event.key === "/" && !typing) {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+      if (event.key === "Escape" && document.activeElement === searchRef.current) {
+        setQ("");
+        searchRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const needle = normalize(q.trim());
+    if (!needle) return items;
+    return items.filter(
+      (p) =>
+        normalize(p.name).includes(needle) ||
+        normalize(p.category).includes(needle) ||
+        normalize(p.description).includes(needle) ||
+        p.sku.toLowerCase().includes(needle),
+    );
+  }, [items, q]);
+
+  const sorted = useMemo(() => {
+    const arr = [...filtered];
+    switch (sort) {
+      case "price-asc":
+        arr.sort((a, b) => a.price - b.price);
+        break;
+      case "price-desc":
+        arr.sort((a, b) => b.price - a.price);
+        break;
+      case "discount":
+        arr.sort((a, b) => discountOf(b.regularPrice, b.price) - discountOf(a.regularPrice, a.price));
+        break;
+      case "name":
+        arr.sort((a, b) => a.name.localeCompare(b.name, "es"));
+        break;
+      default:
+        arr.sort((a, b) => Number(Boolean(b.badge)) - Number(Boolean(a.badge)));
+    }
+    return arr;
+  }, [filtered, sort]);
+
+  const counts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const p of filtered) map[p.category] = (map[p.category] ?? 0) + 1;
+    return map;
+  }, [filtered]);
+
+  const groups = useMemo(
+    () =>
+      categoryInfo
+        .map((info) => ({ info, products: sorted.filter((p) => p.category === info.name) }))
+        .filter((group) => (cat === "Todos" || group.info.name === cat) && group.products.length > 0),
+    [sorted, cat],
+  );
+
+  const hasFilters = q.trim().length > 0 || cat !== "Todos" || sort !== "featured";
+  const totalShown = groups.reduce((n, group) => n + group.products.length, 0);
+
+  const scrollToContent = () => {
+    contentRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const clearCategoryParam = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("categoria");
+    url.searchParams.delete("cat");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  };
+
+  const selectCategory = (name: string) => {
+    setCat(name);
+    const info = categoryInfo.find((item) => item.name === name);
+    const url = new URL(window.location.href);
+    if (info) url.searchParams.set("categoria", info.slug);
+    else url.searchParams.delete("categoria");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    window.setTimeout(scrollToContent, 40);
+  };
+
+  const resetFilters = () => {
+    setQ("");
+    setCat("Todos");
+    setSort("featured");
+    clearCategoryParam();
+  };
+
+  return (
+    <main className="cat-page">
+      {/* HERO */}
+      <section className="cat-hero">
+        <div className="cat-hero-bg" aria-hidden="true" />
+        <div className="container cat-hero-inner">
+          <div className="cat-hero-copy">
+            <span className="cat-kicker"><Sparkles size={14} /> Selección de productos · Campaña {campaign.shortName}</span>
+            <h1>Catálogo <em>Yanbal</em></h1>
+            <p>
+              Explora 44 productos registrados de la campaña {campaign.shortName}, con fotografías nítidas sobre fondo blanco,
+              precios de campaña y la asesoría personal de Jenny Candia.
+            </p>
+            <div className="cat-hero-actions">
+              <button type="button" className="cat-btn cat-btn-primary" onClick={scrollToContent}>
+                Ver productos <ArrowRight size={16} />
+              </button>
+              <a className="cat-btn cat-btn-ghost" href={campaign.catalogFile} download>
+                <FileSpreadsheet size={17} /> Descargar selección en Excel
+              </a>
+            </div>
+            <div className="cat-hero-stats">
+              <span><b>{items.length}</b> productos</span>
+              <i />
+              <span><b>{categoryInfo.length}</b> categorías</span>
+              <i />
+              <span><b>Precios</b> de revista</span>
+            </div>
+          </div>
+
+          <div className="cat-hero-card" aria-hidden="true">
+            <div className="cat-hero-seal">
+              <span>CAMPAÑA</span>
+              <b>{campaign.shortName}</b>
+              <small>BOLIVIA · 2026</small>
+            </div>
+            <div className="cat-hero-thumbs">
+              <div className="cat-thumb t1"><Image src="/products/clean/ccori-parfum.jpg" alt="" fill sizes="140px" style={{ objectFit: "contain", padding: "10%" }} /></div>
+              <div className="cat-thumb t2"><Image src="/products/clean/collar-astra.jpg" alt="" fill sizes="160px" style={{ objectFit: "contain", padding: "9%" }} /></div>
+              <div className="cat-thumb t3"><Image src="/products/clean/paleta-sombras.jpg" alt="" fill sizes="140px" style={{ objectFit: "contain", padding: "10%" }} /></div>
+            </div>
+            <div className="cat-hero-period">
+              <span>Vigencia de precios</span>
+              <b>{campaign.period}</b>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* TOOLBAR */}
+      <div className="cat-toolbar-wrap">
+        <div className="container cat-toolbar">
+          <div className="cat-toolbar-row">
+            <label className="cat-search">
+              <Search size={19} />
+              <input
+                ref={searchRef}
+                value={q}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setQ(value);
+                  if (value.trim() && cat !== "Todos") {
+                    setCat("Todos");
+                    clearCategoryParam();
+                  }
+                }}
+                placeholder="Busca por producto, categoría o código…"
+                aria-label="Buscar productos"
+              />
+              {q ? (
+                <button type="button" onClick={() => { setQ(""); searchRef.current?.focus(); }} aria-label="Limpiar búsqueda"><X size={17} /></button>
+              ) : (
+                <kbd>/</kbd>
+              )}
+            </label>
+
+            <label className="cat-sort">
+              <ArrowUpDown size={16} />
+              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label="Ordenar productos">
+                {sortOptions.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+
+            <a className="cat-excel" href={campaign.catalogFile} download>
+              <FileSpreadsheet size={17} />
+              <span>Selección {campaign.shortName} en Excel</span>
+            </a>
+          </div>
+
+          <div className="cat-chips" role="tablist" aria-label="Categorías">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={cat === "Todos"}
+              className={"cat-chip" + (cat === "Todos" ? " active" : "")}
+              onClick={() => selectCategory("Todos")}
+            >
+              <span className="cat-chip-dot" style={{ background: "linear-gradient(135deg,#f36d21,#c4124b)" }} />
+              Todos
+              <em>{filtered.length}</em>
+            </button>
+            {categoryInfo.map((info) => (
+              <button
+                key={info.slug}
+                type="button"
+                role="tab"
+                aria-selected={cat === info.name}
+                className={"cat-chip" + (cat === info.name ? " active" : "")}
+                onClick={() => selectCategory(info.name)}
+              >
+                <span className="cat-chip-dot" style={{ background: info.accent }} />
+                {info.name}
+                <em>{counts[info.name] ?? 0}</em>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
-    </section>
-    <style>{`.catalog-page{background:#f5f5f4;min-height:70vh}.catalog-banner{background:linear-gradient(110deg,#fff1e8,#fff9f5 58%,#f9dfd4);border-bottom:1px solid #f0e1d7}.catalog-banner-content{min-height:185px;display:flex;justify-content:space-between;align-items:center;gap:20px;padding-top:18px;padding-bottom:18px}.catalog-kicker{display:inline-flex;align-items:center;gap:6px;color:#a44729;text-transform:uppercase;font-size:10px;letter-spacing:.15em;font-weight:700}.catalog-banner h1{font-size:clamp(40px,5vw,62px);line-height:1;margin:11px 0}.catalog-banner h1 em{color:var(--yanbal);font-weight:400}.catalog-banner p{margin:0;color:#6d5f58;font-size:14px}.campaign-mark{width:100px;height:100px;border:1px solid #e7b895;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#a74827;flex:none;background:#fff9f5}.campaign-mark small,.campaign-mark span{font-size:8px;text-transform:uppercase;letter-spacing:.14em}.campaign-mark b{font-family:Georgia,serif;font-size:34px;font-weight:400;line-height:1.05}.campaign-mark span{font-size:7px;margin-top:3px}.catalog-content{padding-top:22px;padding-bottom:74px}.catalog-search-row{display:flex;gap:18px;align-items:center;margin-bottom:22px}.catalog-search{height:62px;padding:0 20px;border:1px solid #dfd4cc;background:#fff;display:flex;align-items:center;gap:16px;color:#24242a;flex:1;border-radius:9px}.catalog-search input{border:0;outline:0;min-width:0;flex:1;background:transparent;color:#30251f;font-size:16px}.catalog-search input::placeholder{color:#8b827c}.catalog-search>button{border:0;background:transparent;font-size:25px;color:#796e68}.campaign-note{display:flex;align-items:center;gap:10px;color:#ab4823;max-width:340px}.campaign-note>span{display:grid;gap:4px}.campaign-note b{font-size:12px}.campaign-note small{color:#746860;font-size:10px;line-height:1.35}.catalog-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;align-items:start}.catalog-sidebar{position:sticky;top:104px;padding:24px 20px;background:white;border:1px solid #efebe8;border-radius:16px;min-height:500px}.sidebar-heading{display:flex;align-items:center;gap:10px;color:#212129}.sidebar-heading svg{color:var(--yanbal)}.sidebar-heading h2{font-size:19px;margin:0}.personal-order{padding:17px 0;border-bottom:1px solid #e9e4e0;display:grid;gap:6px}.personal-order span{width:max-content;border:1px solid var(--yanbal);border-radius:30px;padding:8px 14px;color:#d64e21;font-size:12px;font-weight:600;text-transform:capitalize}.personal-order small{font-size:10px;line-height:1.5;color:#746a64}.sidebar-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;border:0;background:white;padding:18px 0 11px;color:#27252b;font-weight:700;text-align:left;cursor:pointer}.sidebar-toggle svg{transition:transform .2s}.sidebar-toggle svg.rotated{transform:rotate(180deg)}.sidebar-links{display:grid;gap:1px;padding-bottom:12px}.sidebar-links button,.sidebar-links a{display:flex;justify-content:space-between;align-items:center;border:0;background:transparent;text-align:left;padding:9px 3px;color:#403b38;font-size:12px;cursor:pointer}.sidebar-links button:hover,.sidebar-links a:hover,.sidebar-links button.selected{color:#d54d21}.sidebar-links button span{font-size:10px;color:#a99d96}.sidebar-campaign{margin-top:12px;padding:14px;background:#fff4ed;border-radius:8px;display:grid;gap:5px;color:#9e4728}.sidebar-campaign span{font-size:9px;letter-spacing:.13em}.sidebar-campaign b{font:17px Georgia,serif}.sidebar-campaign small{font-size:10px;line-height:1.45;color:#70625b}.catalog-sections{display:grid;gap:24px;min-width:0}.category-section{--panel:#f7dfd7;background:var(--panel);border-radius:20px;padding:24px 23px 17px;min-width:0;scroll-margin-top:105px}.category-section.sand{--panel:#eeeff0}.category-section.sage{--panel:#e7eeeb}.category-section.lavender{--panel:#f0ebf2}.category-section.sky{--panel:#e9eff2}.category-section.peach{--panel:#f9e6db}.category-section.cream{--panel:#f4efe5}.category-section-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:17px}.category-section-heading .eyebrow{font-size:9px;letter-spacing:.13em}.category-section-heading h2{font-size:29px;margin:4px 0 1px}.category-section-heading p{font-size:10px;color:#716761;margin:0}.carousel-actions{display:flex;gap:8px}.carousel-actions button{width:39px;height:39px;border:1px solid #28272d;border-radius:50%;background:#fff;color:#25242b;display:grid;place-items:center;cursor:pointer}.carousel-actions button:hover{background:#f36d21;color:white;border-color:#f36d21}.carousel-actions svg{width:18px}.product-rail{display:flex;gap:15px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 0 13px;scrollbar-color:#aaa #ffffffb0;scrollbar-width:thin}.product-rail>*{flex:0 0 clamp(205px,23%,260px);scroll-snap-align:start}.rail-footer{display:flex;justify-content:space-between;align-items:center;padding-top:8px;color:#796f68;font-size:9px}.rail-footer button{border:0;background:none;color:#dd4e22;font-size:12px;font-weight:700;display:flex;align-items:center;gap:3px;cursor:pointer}.catalog-empty,.loading-note{padding:35px 20px;text-align:center;background:#fff;border-radius:12px;color:#716761}.catalog-empty h3{font-size:25px}.catalog-empty button{background:none;border:0;text-decoration:underline;color:#ac4824;cursor:pointer}@media(max-width:950px){.catalog-layout{grid-template-columns:220px minmax(0,1fr);gap:16px}.catalog-sidebar{padding:20px 15px}.product-rail>*{flex-basis:clamp(200px,40%,245px)}}@media(max-width:700px){.catalog-banner-content{min-height:160px}.campaign-mark{width:77px;height:77px}.campaign-mark b{font-size:27px}.catalog-content{padding-top:15px;padding-bottom:48px}.catalog-search-row{display:grid;gap:10px;margin-bottom:15px}.catalog-search{height:52px;padding:0 13px;gap:10px}.catalog-search input{font-size:13px}.campaign-note{max-width:none}.campaign-note small{font-size:9px}.catalog-layout{display:block}.catalog-sidebar{position:static;min-height:0;padding:12px 14px;margin-bottom:17px;border-radius:12px}.sidebar-heading{display:none}.personal-order{padding:0 0 9px}.personal-order small{display:none}.sidebar-toggle{padding:11px 0 6px;font-size:13px}.sidebar-links{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 7px;padding-bottom:4px}.sidebar-links button,.sidebar-links a{font-size:11px;padding:8px 2px}.sidebar-campaign{display:none}.catalog-sections{gap:16px}.category-section{padding:16px 13px 12px;border-radius:14px}.category-section-heading{margin-bottom:12px}.category-section-heading h2{font-size:24px}.carousel-actions{gap:5px}.carousel-actions button{width:32px;height:32px}.product-rail{gap:10px;margin-right:-13px;padding-right:13px}.product-rail>*{flex-basis:68%;max-width:235px}.rail-footer{font-size:8px}.rail-footer button{font-size:10px}}`}</style>
-  </main>;
+
+      {/* CONTENT */}
+      <div className="container cat-content" ref={contentRef}>
+        <div className="cat-resultbar">
+          <div>
+            {q.trim() ? (
+              <h2 className="cat-result-title">Resultados para <em>“{q.trim()}”</em></h2>
+            ) : cat === "Todos" ? (
+              <h2 className="cat-result-title">Todo el catálogo</h2>
+            ) : (
+              <h2 className="cat-result-title">{cat}</h2>
+            )}
+            <p>{totalShown} {totalShown === 1 ? "producto" : "productos"} · Campaña {campaign.name}</p>
+          </div>
+          <div className="cat-result-side">
+            <span className="cat-result-pill"><BadgeCheck size={15} /> Precios de revista</span>
+            {hasFilters && (
+              <button type="button" className="cat-clear" onClick={resetFilters}><X size={14} /> Limpiar filtros</button>
+            )}
+          </div>
+        </div>
+
+        {groups.length > 0 && (
+          <div className="cat-groups">
+            {groups.map(({ info, products }) => {
+              const style = { "--cat-accent": info.accent, "--cat-soft": info.soft } as CSSProperties;
+              return (
+                <section className="cat-section" key={info.slug} style={style} aria-labelledby={`cat-${info.slug}`}>
+                  <header className="cat-section-head">
+                    <div className="cat-section-title">
+                      <span className="cat-section-mark" />
+                      <div>
+                        <h3 id={`cat-${info.slug}`}>{info.name}</h3>
+                        <p>{info.tagline}</p>
+                      </div>
+                    </div>
+                    <span className="cat-section-count">{products.length} {products.length === 1 ? "producto" : "productos"}</span>
+                  </header>
+                  <div className="cat-grid">
+                    {products.map((p) => <ProductCard key={p.id} p={p} />)}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+
+        {loading && groups.length === 0 && (
+          <div className="cat-skeletons" aria-hidden="true">
+            {Array.from({ length: 8 }).map((_, index) => <div className="cat-skeleton" key={index} />)}
+          </div>
+        )}
+
+        {!loading && groups.length === 0 && (
+          <div className="cat-empty">
+            <span className="cat-empty-icon"><PackageSearch size={30} /></span>
+            <h3>No encontramos productos con esa búsqueda</h3>
+            <p>Prueba con otro nombre, categoría o código. También puedes ver todo el catálogo de la campaña {campaign.shortName}.</p>
+            <button type="button" className="cat-btn cat-btn-primary" onClick={resetFilters}>Ver todo el catálogo</button>
+          </div>
+        )}
+
+        <div className="cat-help">
+          <div className="cat-help-copy">
+            <span className="cat-help-icon"><Truck size={20} /></span>
+            <div>
+              <b>¿No encuentras lo que buscas o quieres confirmar disponibilidad?</b>
+              <p>Escríbele a Jenny y con gusto te ayuda a armar tu pedido con entrega en Santa Cruz.</p>
+            </div>
+          </div>
+          <div className="cat-help-actions">
+            <Link href="/ofertas" className="cat-btn cat-btn-light">Ver ofertas y combos</Link>
+            <a href="https://wa.me/59175504417?text=Hola%20Jenny%2C%20quiero%20consultar%20por%20un%20producto%20del%20cat%C3%A1logo%20C13." target="_blank" rel="noreferrer" className="cat-btn cat-btn-primary">
+              Consultar por WhatsApp
+            </a>
+          </div>
+        </div>
+
+        <p className="cat-legal">
+          Precios de revista de la campaña {campaign.name}, vigentes del {campaign.period} o hasta agotar stock. Consulta disponibilidad antes de confirmar tu pedido.
+        </p>
+      </div>
+    </main>
+  );
 }
